@@ -154,7 +154,7 @@ export function BoardView({ boardId, onBack }: Props) {
       const mod = e.metaKey || e.ctrlKey;
       const store = useToolStore.getState();
       const h = handlesRef.current;
-      if (store.editingTextId) return;
+      if (store.editingTextId || store.editingTableCell) return;
       if (store.croppingImageId && !mod) {
         if (e.key === "Enter") {
           e.preventDefault();
@@ -264,9 +264,19 @@ export function BoardView({ boardId, onBack }: Props) {
             && cmds
             && sel.textIds.length === 1
             && sel.strokeIds.length === 0
+            && sel.tableIds.length === 0
           ) {
             e.preventDefault();
             cmds.editText();
+          } else if (
+            sel
+            && cmds
+            && sel.tableIds.length === 1
+            && sel.strokeIds.length === 0
+            && sel.textIds.length === 0
+          ) {
+            e.preventDefault();
+            cmds.editTableCell();
           }
           break;
         case "escape":
@@ -296,7 +306,11 @@ export function BoardView({ boardId, onBack }: Props) {
       const store = useToolStore.getState();
       const h = handlesRef.current;
       if (
-        !session || !h || store.editingTextId || store.canvasMode === "view"
+        !session
+        || !h
+        || store.editingTextId
+        || store.editingTableCell
+        || store.canvasMode === "view"
       ) {
         return;
       }
@@ -719,6 +733,9 @@ export function BoardView({ boardId, onBack }: Props) {
       <div className="top-stack">
         <Toolbar
           onInsertPDF={onInsertPDF}
+          onInsertTable={(rows, cols, headerRow) => {
+            handlesRef.current?.controller.insertTable(rows, cols, headerRow);
+          }}
           onUndo={() => session.doc.undo()}
           onRedo={() => session.doc.redo()}
           onBackground={(c) => session.doc.setBackground(c)}

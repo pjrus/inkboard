@@ -1844,6 +1844,185 @@ button {
   flex-shrink: 0;
 }
 
+/* ---- insert table popover & inline cell editor ------------------------ */
+.table-tool-popover {
+  min-width: 264px;
+  max-width: min(440px, 92vw);
+}
+
+.table-size-inputs {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.table-dim-control {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.table-dim-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.table-dim-stepper {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  overflow: hidden;
+  height: 36px;
+}
+
+.table-dim-btn {
+  width: 34px;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.table-dim-btn:hover:not(:disabled) {
+  background: var(--surface);
+}
+
+.table-dim-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.table-dim-input {
+  width: 100%;
+  min-width: 32px;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  outline: none;
+  -moz-appearance: textfield;
+}
+
+.table-dim-input::-webkit-outer-spin-button,
+.table-dim-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.table-dim-times {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding-bottom: 8px;
+}
+
+.table-grid-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  touch-action: none;
+  user-select: none;
+}
+
+.table-grid-row {
+  display: flex;
+  gap: 5px;
+}
+
+.table-grid-cell {
+  flex: 1;
+  min-width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  cursor: pointer;
+  transition: background 0.1s ease, border-color 0.1s ease;
+}
+
+.table-grid-cell.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.table-grid-cell.active.header {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.table-popover-actions {
+  gap: 8px;
+}
+
+.table-popover-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.table-popover-toggle input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.table-insert-btn {
+  width: 100%;
+  min-height: 38px;
+  font-size: 13px;
+  font-weight: 600;
+  justify-content: center;
+}
+
+@media (pointer: coarse) {
+  .table-dim-stepper {
+    height: 42px;
+  }
+
+  .table-dim-btn {
+    width: 40px;
+  }
+
+  .table-grid-picker,
+  .table-grid-row {
+    gap: 6px;
+  }
+
+  .table-grid-cell {
+    min-width: 32px;
+    height: 32px;
+  }
+
+  .table-insert-btn {
+    min-height: 44px;
+  }
+}
+
+.table-cell-editor {
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
 /* ---- Local MCP Bridge dialog ----------------------------------------- */
 .mcp-modal {
   width: min(480px, calc(100vw - 32px));

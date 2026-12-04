@@ -5,6 +5,7 @@ import { useToolStore } from "../store/toolStore";
 import { canvasTheme } from "../theme/canvasTheme";
 import { CanvasInteractionController } from "./CanvasInteractionController";
 import { CanvasRenderer } from "./CanvasRenderer";
+import { TableCellEditorOverlay } from "./TableCellEditorOverlay";
 import { TextEditorOverlay } from "./TextEditorOverlay";
 
 export interface CanvasHandles {
@@ -37,6 +38,7 @@ export function CanvasViewport({
   const tool = useToolStore((s) => s.tool);
   const canvasMode = useToolStore((s) => s.canvasMode);
   const editingTextId = useToolStore((s) => s.editingTextId);
+  const editingTableCell = useToolStore((s) => s.editingTableCell);
   const handlesRef = useRef<CanvasHandles | null>(null);
 
   useEffect(() => {
@@ -88,6 +90,8 @@ export function CanvasViewport({
         onSelectionChange: (id) => store.getState().setSelectedObjectId(id),
         onObjectSelectionChange: (sel) => store.getState().setSelection(sel),
         onEditingTextChange: (id) => store.getState().setEditingTextId(id),
+        onEditingTableCellChange: (cell) =>
+          store.getState().setEditingTableCell(cell),
         onCroppingImageChange: (id) => store.getState().setCroppingImageId(id),
       },
     );
@@ -102,6 +106,12 @@ export function CanvasViewport({
       setTextBackground: (c) => controller.setSelectionTextBackground(c),
       rotate: (angle) => controller.rotateSelection(angle),
       editText: () => controller.editSelectedText(),
+      editTableCell: () => controller.editSelectedTableCell(),
+      addTableRow: () => controller.addSelectedTableRow(),
+      removeTableRow: () => controller.removeSelectedTableRow(),
+      addTableCol: () => controller.addSelectedTableCol(),
+      removeTableCol: () => controller.removeSelectedTableCol(),
+      toggleTableHeader: () => controller.toggleSelectedTableHeader(),
       cropImage: () => controller.startCropOnSelection(),
       remove: () => controller.deleteSelection(),
       clear: () => controller.clearObjectSelection(),
@@ -128,6 +138,7 @@ export function CanvasViewport({
       store.getState().setSelectionCommands(null);
       store.getState().setSelection(null);
       store.getState().setEditingTextId(null);
+      store.getState().setEditingTableCell(null);
       store.getState().setCroppingImageId(null);
       onReady(null);
       handlesRef.current = null;
@@ -190,6 +201,23 @@ export function CanvasViewport({
           renderer={handles.renderer}
           objectId={editingTextId}
           onFinish={() => handles.controller.endTextEdit()}
+        />
+      )}
+      {editingTableCell && handles && (
+        <TableCellEditorOverlay
+          key={`${editingTableCell.tableId}:${editingTableCell.row}:${editingTableCell.col}`}
+          doc={doc}
+          renderer={handles.renderer}
+          tableId={editingTableCell.tableId}
+          row={editingTableCell.row}
+          col={editingTableCell.col}
+          onMoveCell={(r, c) =>
+            handles.controller.beginTableCellEdit(
+              editingTableCell.tableId,
+              r,
+              c,
+            )}
+          onFinish={() => handles.controller.endTableCellEdit()}
         />
       )}
     </div>

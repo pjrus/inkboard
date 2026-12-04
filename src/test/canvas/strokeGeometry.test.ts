@@ -88,3 +88,54 @@ describe("highlighter", () => {
     expect(strokeAlpha("highlighter")).toBeLessThan(strokeAlpha("pencil"));
   });
 });
+
+function polygonArea(pts: number[][]): number {
+  let area = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x1, y1] = pts[i];
+    const [x2, y2] = pts[(i + 1) % pts.length];
+    area += x1 * y2 - x2 * y1;
+  }
+  return Math.abs(area) / 2;
+}
+
+describe("stroke width consistency before and after commit", () => {
+  it("keeps stroke thickness consistent before and after simplification", () => {
+    const denseLine = Array.from({ length: 101 }, (_, i) => ({
+      x: i * 2,
+      y: 0,
+      pressure: 0.5,
+    }));
+    const denseCurve = Array.from({ length: 101 }, (_, i) => ({
+      x: i * 2,
+      y: Math.sin(i / 15) * 15,
+      pressure: 0.5,
+    }));
+
+    for (const tool of ["pen", "pencil", "highlighter"] as const) {
+      for (const width of [2, 4, 8]) {
+        const simplifiedLine = simplifyPoints(denseLine, width * 0.08);
+        const liveLineArea = polygonArea(
+          strokeOutline(denseLine, tool, width, false),
+        );
+        const committedLineArea = polygonArea(
+          strokeOutline(simplifiedLine, tool, width, false),
+        );
+        expect(
+          Math.abs(committedLineArea - liveLineArea) / liveLineArea,
+        ).toBeLessThan(0.02);
+
+        const simplifiedCurve = simplifyPoints(denseCurve, width * 0.08);
+        const liveCurveArea = polygonArea(
+          strokeOutline(denseCurve, tool, width, false),
+        );
+        const committedCurveArea = polygonArea(
+          strokeOutline(simplifiedCurve, tool, width, false),
+        );
+        expect(
+          Math.abs(committedCurveArea - liveCurveArea) / liveCurveArea,
+        ).toBeLessThan(0.05);
+      }
+    }
+  });
+});

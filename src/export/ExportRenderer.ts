@@ -20,6 +20,12 @@ import {
   strokeOutline,
 } from "../canvas/strokeGeometry";
 import {
+  cellIndex,
+  TABLE_CELL_PAD_X,
+  tableHeight,
+  tableWidth,
+} from "../canvas/tableGeometry";
+import {
   objectCenter,
   objectCorners,
   rotatePoint,
@@ -30,6 +36,7 @@ import {
   type FontFamilyId,
   type ImageObject,
   type StrokeObject,
+  type TableObject,
   type TextObject,
   unpackPoints,
 } from "../document/schema";
@@ -104,7 +111,7 @@ export function objectsOnPage(
   objects: CanvasObject[],
   geometry: PageGeometry,
 ): CanvasObject[] {
-  const order = { image: 0, stroke: 1, text: 2 } as const;
+  const order = { image: 0, table: 1, stroke: 2, text: 3 } as const;
   return objects
     .filter((o) => overlaps(transformedBounds(o), geometry.source))
     .sort((a, b) => order[a.type] - order[b.type] || a.createdAt - b.createdAt);
@@ -132,6 +139,8 @@ export async function renderPage(
   for (const object of objectsOnPage(objects, geometry)) {
     if (object.type === "image") {
       await drawImage(page, object, geometry, resources);
+    } else if (object.type === "table") {
+      await drawTable(page, object, geometry, resources);
     } else if (object.type === "stroke") drawStroke(page, object, geometry);
     else await drawText(page, object, geometry, resources);
   }
@@ -203,7 +212,7 @@ function drawStroke(page: PDFPage, stroke: StrokeObject, g: PageGeometry) {
     points,
     stroke.tool,
     stroke.width,
-    stroke.tool === "pen" && hasVaryingPressure(points),
+    stroke.tool !== "highlighter" && hasVaryingPressure(points),
   );
   if (outline.length < 3) return;
   const anchor = svgAnchor(g);
@@ -219,6 +228,110 @@ function drawStroke(page: PDFPage, stroke: StrokeObject, g: PageGeometry) {
       ? BlendMode.Multiply
       : BlendMode.Normal,
   });
+}
+
+/**
+ * Export a table as vector grid lines, optional fills, and embedded searchable
+ * cell text, preserving rotation to match the canvas renderer.
+ */
+async function drawTable(
+  page: PDFPage,
+  table: TableObject,
+  g: PageGeometry,
+  resources: ExportResources,
+) {
+  const w = tableWidth(table);
+  const h = tableHeight(table);
+  const angle = table.rotation ?? 0;
+  const centre = objectCenter(table);
+  const mapPt = (wx: number, wy: number) => {
+    const p = angle === 0
+      ? { x: wx, y: wy }
+      : rotatePoint({ x: wx, y: wy }, centre, angle);
+    return toPdf(g, p.x, p.y);
+  };
+
+  if (table.backgroundColor && table.backgroundColor !== "transparent") {
+    const bl = mapPt(table.x, table.y + h);
+    page.drawRectangle({
+      x: bl.x,
+      y: bl.y,
+      width: w * g.scale,
+      height: h * g.scale,
+      color: pdfColor(table.backgroundColor),
+      rotate: pdfRotation(angle),
+    });
+  }
+
+  if (table.headerRow && table.rows > 0) {
+    const hh = table.rowHeights[0] ?? 44;
+    const bl = mapPt(table.x, table.y + hh);
+    page.drawRectangle({
+      x: bl.x,
+      y: bl.y,
+      width: w * g.scale,
+      height: hh * g.scale,
+      color: pdfColor(table.headerBackground ?? "#e5e7eb"),
+      opacity: table.headerBackground ? 1 : 0.45,
+      rotate: pdfRotation(angle),
+    });
+  }
+
+  const border = pdfColor(table.borderColor);
+  const thickness = Math.max(0.75, 1.5 * g.scale);
+
+  // Horizontal grid lines (including top & bottom borders)
+  let accY = table.y;
+  for (let r = 0; r <= table.rows; r++) {
+    page.drawLine({
+      start: mapPt(table.x, accY),
+      end: mapPt(table.x + w, accY),
+      thickness: table.headerRow && r === 1 ? thickness * 1.3 : thickness,
+      color: border,
+    });
+    if (r < table.rows) accY += table.rowHeights[r] ?? 44;
+  }
+
+  // Vertical grid lines (including left & right borders)
+  let accX = table.x;
+  for (let c = 0; c <= table.cols; c++) {
+    page.drawLine({
+      start: mapPt(accX, table.y),
+      end: mapPt(accX, table.y + h),
+      thickness,
+      color: border,
+    });
+    if (c < table.cols) accX += table.colWidths[c] ?? 140;
+  }
+
+  // Cell text
+  const font = await resources.font(table.fontFamily);
+  const size = table.fontSize * g.scale;
+  const textColor = pdfColor(table.color);
+  let cy = table.y;
+  for (let r = 0; r < table.rows; r++) {
+    const rh = table.rowHeights[r] ?? 44;
+    let cx = table.x;
+    for (let c = 0; c < table.cols; c++) {
+      const cw = table.colWidths[c] ?? 140;
+      const raw = table.cells[cellIndex(table.cols, r, c)] ?? "";
+      if (raw !== "") {
+        const firstLine = raw.split("\n")[0];
+        const baselineY = cy + rh / 2 + table.fontSize * 0.32;
+        const pos = mapPt(cx + TABLE_CELL_PAD_X, baselineY);
+        page.drawText(safeText(font, firstLine), {
+          x: pos.x,
+          y: pos.y,
+          size,
+          font,
+          color: textColor,
+          rotate: pdfRotation(angle),
+        });
+      }
+      cx += cw;
+    }
+    cy += rh;
+  }
 }
 
 async function drawText(

@@ -4,6 +4,7 @@ import {
   type ImageObject,
   type LassoFilter,
   type StrokeObject,
+  type TableObject,
   type TextObject,
   unpackPoints,
 } from "../document/schema";
@@ -14,6 +15,7 @@ import {
   lassoSelectsStroke,
   polygonBounds,
 } from "./strokeGeometry";
+import { tableBounds } from "./tableGeometry";
 
 /**
  * The one place object transforms are reasoned about.
@@ -51,6 +53,10 @@ export function isImageLikeObject(o: CanvasObject): o is ImageObject {
   return o.type === "image";
 }
 
+export function isTableObject(o: CanvasObject): o is TableObject {
+  return o.type === "table";
+}
+
 /** An object's own rotation in radians (strokes bake theirs into their points). */
 export function rotationOf(o: CanvasObject): number {
   return o.type === "stroke" ? 0 : (o.rotation ?? 0);
@@ -69,6 +75,7 @@ export function rotatePoint(p: XY, pivot: XY, angle: number): XY {
 export function localRect(o: CanvasObject): Bounds {
   if (o.type === "stroke") return o.bounds;
   if (o.type === "text") return textBounds(o);
+  if (o.type === "table") return tableBounds(o);
   return { minX: o.x, minY: o.y, maxX: o.x + o.width, maxY: o.y + o.height };
 }
 
@@ -175,6 +182,7 @@ export function matchesLassoFilter(
 ): boolean {
   if (isInkObject(o)) return filter.ink;
   if (isTextObject(o)) return filter.text;
+  if (isTableObject(o)) return filter.tables;
   if (isImageLikeObject(o)) return filter.images;
   return false;
 }

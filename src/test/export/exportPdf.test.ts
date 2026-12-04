@@ -352,6 +352,36 @@ describe("PDF export", () => {
     expect(pages[0].opCount).toBeGreaterThan(0);
   });
 
+  it("exports tables with borders and searchable cell text", async () => {
+    const doc = new CanvasDocument();
+    doc.addTable({
+      x: 40,
+      y: 40,
+      rows: 2,
+      cols: 2,
+      colWidths: [140, 140],
+      rowHeights: [44, 44],
+      cells: ["Item", "Status", "Tables", "Done"],
+      headerRow: true,
+      borderColor: "#1b1b1f",
+      color: "#1b1b1f",
+      fontFamily: "inter",
+      fontSize: 15,
+      rotation: 0,
+    });
+    const result = await exportToPDF({
+      objects: doc.getAll(),
+      boardName: "Table Export",
+    });
+    expect(result.bytes.byteLength).toBeGreaterThan(0);
+    const pages = await readBack(result.bytes);
+    expect(pages).toHaveLength(1);
+    expect(pages[0].text).toContain("Item");
+    expect(pages[0].text).toContain("Status");
+    expect(pages[0].text).toContain("Tables");
+    expect(pages[0].text).toContain("Done");
+  });
+
   it("refuses to export an empty board with a readable message", async () => {
     await expect(
       exportToPDF({ objects: [], boardName: "Empty" }),

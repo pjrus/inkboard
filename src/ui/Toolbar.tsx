@@ -16,11 +16,13 @@ import {
   PencilIcon,
   PenIcon,
   RedoIcon,
+  TableIcon,
   TextIcon,
   UndoIcon,
 } from "./icons";
 import { ModeSwitch } from "./ModeSwitch";
 import { Popover } from "./Popover";
+import { TablePopover } from "./TablePopover";
 import { TextAlignmentControls } from "./TextAlignmentControls";
 import { TextBackgroundPicker } from "./TextBackgroundPicker";
 import { ThicknessPicker } from "./ThicknessPicker";
@@ -34,6 +36,7 @@ import { TextPopover } from "./tool-popovers/TextPopover";
 
 interface Props {
   onInsertPDF: (file: File) => void;
+  onInsertTable: (rows: number, cols: number, headerRow: boolean) => void;
   onUndo: () => void;
   onRedo: () => void;
   onExportPDF: () => void;
@@ -68,6 +71,7 @@ const TOOLS: ToolDefinition[] = [
 
 export function Toolbar({
   onInsertPDF,
+  onInsertTable,
   onUndo,
   onRedo,
   onExportPDF,
@@ -91,6 +95,7 @@ export function Toolbar({
 
   const fileRef = useRef<HTMLInputElement>(null);
   const [openPopover, setOpenPopover] = useState<Tool | null>(null);
+  const [tablePopoverOpen, setTablePopoverOpen] = useState(false);
 
   /**
    * View mode strips the toolbar back to navigation: no tools, no property
@@ -242,6 +247,35 @@ export function Toolbar({
             </div>
           );
         })}
+        {/* Table icon button right after Text (T) */}
+        <div className="tb-anchor">
+          <button
+            type="button"
+            className={"tb-tool-btn" + (tablePopoverOpen ? " active" : "")}
+            aria-label="Insert Table"
+            title="Insert Table"
+            aria-haspopup="dialog"
+            aria-expanded={tablePopoverOpen}
+            onClick={() => {
+              setOpenPopover(null);
+              setTablePopoverOpen((prev) => !prev);
+            }}
+          >
+            <TableIcon />
+          </button>
+          {tablePopoverOpen && (
+            <Popover
+              open={true}
+              onClose={() => setTablePopoverOpen(false)}
+              label="Insert table"
+            >
+              <TablePopover
+                onInsert={onInsertTable}
+                onClose={() => setTablePopoverOpen(false)}
+              />
+            </Popover>
+          )}
+        </div>
       </div>
 
       {/* Toolbar stroke thickness (or contextual selection controls) */}
@@ -306,12 +340,12 @@ export function Toolbar({
       <div className="tb-group">
         <button
           type="button"
-          className="tb-btn tb-btn-text"
+          className="tb-btn"
+          aria-label="Insert PDF"
           title="Insert PDF"
           onClick={() => fileRef.current?.click()}
         >
           <PdfIcon />
-          <span>Insert PDF</span>
         </button>
         <input
           ref={fileRef}

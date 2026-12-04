@@ -4,13 +4,15 @@
 src/
   canvas/          coordinates.ts (all screen<->world maths), gestures.ts (pinch),
                    strokeGeometry.ts (outline, hit test, simplify, lasso tests),
+                   tableGeometry.ts (table bounds, cell rects, rotated hit test, row/col ops),
                    CanvasRenderer.ts (2 stacked <canvas>, Path2D cache, culling, LRU image cache,
-                                      theme palette, text drawing),
+                                      theme palette, table & text drawing),
                    CanvasInteractionController.ts (state machine: idle/drawing/erasing/panning/
                                       pinching/movingObject/lassoing/movingSelection/resizingText),
-                   TextEditorOverlay.tsx (the single <textarea> shown while editing),
+                   TextEditorOverlay.tsx (the single <textarea> shown while editing text),
+                   TableCellEditorOverlay.tsx (inline cell editor with Tab/Enter navigation),
                    CanvasViewport.tsx (thin React host)
-  document/        schema.ts (CanvasObject = stroke | image | text; PDF pages are images),
+  document/        schema.ts (CanvasObject = stroke | image | text | table; PDF pages are images),
                    crdt.ts (Yjs wrapper: objects, pdfDocuments, settings (background), Y.Text
                                       editing, undo, commands),
                    strokeCommands.ts (shared thickness scale, width stepping),

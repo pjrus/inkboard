@@ -1,13 +1,14 @@
 import { create } from "zustand";
 import { boardRepository, DEFAULT_TOOL_PREFS } from "../boards/BoardRepository";
 import type { SaveStatus } from "../document/persistence";
-import type {
-  CanvasMode,
-  FontFamilyId,
-  LassoFilter,
-  PenTool,
-  TextAlign,
-  Tool,
+import {
+  type CanvasMode,
+  DEFAULT_LASSO_FILTER,
+  type FontFamilyId,
+  type LassoFilter,
+  type PenTool,
+  type TextAlign,
+  type Tool,
 } from "../document/schema";
 import type { ToolPreferences } from "../storage/db";
 import { canvasTheme, DEFAULT_BACKGROUND } from "../theme/canvasTheme";
@@ -62,11 +63,12 @@ export interface CanvasSelection {
   textIds: string[];
   /** Imported images and PDF page images. */
   imageIds: string[];
+  tableIds: string[];
   /** Widths of the selected strokes only. */
   widths: number[];
   /** Pen/pencil/highlighter tool of each selected stroke. */
   strokeTools: PenTool[];
-  /** Colours of every selected object (strokes and text both have one). */
+  /** Colours of every selected object (strokes, text and tables). */
   colors: string[];
   fonts: FontFamilyId[];
   fontSizes: number[];
@@ -88,6 +90,13 @@ export interface SelectionCommands {
   rotate: (angleDelta: number) => void;
   /** Enter inline editing on the single selected text box. */
   editText: () => void;
+  /** Enter inline editing on the single selected table. */
+  editTableCell: () => void;
+  addTableRow: () => void;
+  removeTableRow: () => void;
+  addTableCol: () => void;
+  removeTableCol: () => void;
+  toggleTableHeader: () => void;
   /** Enter interactive crop mode on the single selected image or page. */
   cropImage: () => void;
   remove: () => void;
@@ -102,6 +111,11 @@ interface ToolState extends ToolPreferences {
   /** Id of the text box with the inline editor open, if any. */
   editingTextId: string | null;
   setEditingTextId: (id: string | null) => void;
+  /** Active table cell editor target, if any. */
+  editingTableCell: { tableId: string; row: number; col: number; } | null;
+  setEditingTableCell: (
+    cell: { tableId: string; row: number; col: number; } | null,
+  ) => void;
   /** Id of the image or PDF page currently being cropped, if any. */
   croppingImageId: string | null;
   setCroppingImageId: (id: string | null) => void;
@@ -203,6 +217,8 @@ export const useToolStore = create<ToolState>((set, get) => ({
   setSelectionCommands: (selectionCommands) => set({ selectionCommands }),
   editingTextId: null,
   setEditingTextId: (editingTextId) => set({ editingTextId }),
+  editingTableCell: null,
+  setEditingTableCell: (editingTableCell) => set({ editingTableCell }),
   croppingImageId: null,
   setCroppingImageId: (croppingImageId) => set({ croppingImageId }),
 
@@ -256,7 +272,7 @@ export const useToolStore = create<ToolState>((set, get) => ({
   toggleLassoFilter: (key) => {
     const current = get().lassoFilter;
     const next = { ...current, [key]: !current[key] };
-    if (!next.ink && !next.text && !next.images) return;
+    if (!next.ink && !next.text && !next.tables && !next.images) return;
     set({ lassoFilter: next });
   },
   setColor: (color) => {
@@ -391,6 +407,7 @@ export const useToolStore = create<ToolState>((set, get) => ({
       : penColor;
     set({
       ...prefs,
+      lassoFilter: { ...DEFAULT_LASSO_FILTER, ...prefs.lassoFilter },
       penColor,
       color,
       textColor: prefs.textColorExplicit ? prefs.textColor : ink,

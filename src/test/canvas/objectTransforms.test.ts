@@ -154,7 +154,12 @@ describe("lasso filter", () => {
   });
 
   it("classifies each object type exactly once", () => {
-    const inkOnly: LassoFilter = { ink: true, text: false, images: false };
+    const inkOnly: LassoFilter = {
+      ink: true,
+      text: false,
+      tables: false,
+      images: false,
+    };
     expect(objects.map((o) => matchesLassoFilter(o, inkOnly))).toEqual([
       true,
       false,
@@ -322,7 +327,12 @@ describe("lasso hit testing across object types", () => {
   it("still honours the filter on the containment fallback", () => {
     const loop = lasso(1000, 1000, 1200, 1200);
     expect(
-      lassoHits([bigPage()], loop, { ink: true, text: true, images: false }),
+      lassoHits([bigPage()], loop, {
+        ink: true,
+        text: true,
+        tables: true,
+        images: false,
+      }),
     ).toEqual([]);
   });
 

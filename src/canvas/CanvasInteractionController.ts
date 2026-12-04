@@ -6,6 +6,7 @@ import type {
   LassoFilter,
   PenTool,
   StrokePoint,
+  TableObject,
   TextAlign,
   TextObject,
   Tool,
@@ -50,6 +51,16 @@ import {
   strokeSegmentHitTest,
   type XY,
 } from "./strokeGeometry";
+import {
+  addTableColData,
+  addTableRowData,
+  createTableData,
+  hitTestTableCell,
+  removeTableColData,
+  removeTableRowData,
+  tableHeight,
+  tableWidth,
+} from "./tableGeometry";
 import {
   isImageLikeObject,
   lassoHits,
@@ -155,6 +166,9 @@ export interface ControllerHost {
   onSelectionChange(id: string | null): void;
   onObjectSelectionChange(sel: CanvasSelection | null): void;
   onEditingTextChange(id: string | null): void;
+  onEditingTableCellChange?: (
+    cell: { tableId: string; row: number; col: number; } | null,
+  ) => void;
   onCroppingImageChange?: (id: string | null) => void;
 }
 
@@ -177,6 +191,11 @@ export class CanvasInteractionController {
   /** Local object selection; never enters the document. */
   private selectedIds = new Set<string>();
   private editingTextId: string | null = null;
+  private editingTableCell: {
+    tableId: string;
+    row: number;
+    col: number;
+  } | null = null;
   private cropSession: CropSession | null = null;
   private hoveredCropHandle: CropHandle | null = null;
   private hoveredLink: string | null = null;
@@ -201,6 +220,9 @@ export class CanvasInteractionController {
         for (const c of changes) {
           if (c.kind === "remove" && c.id === this.editingTextId) {
             this.endTextEdit(false);
+          }
+          if (c.kind === "remove" && c.id === this.editingTableCell?.tableId) {
+            this.endTableCellEdit();
           }
           if (c.kind === "remove" && c.id === this.cropSession?.id) {
             this.cancelCrop();
@@ -227,10 +249,12 @@ export class CanvasInteractionController {
   clearObjectSelection() {
     if (this.selectedIds.size === 0) {
       if (this.editingTextId) this.endTextEdit();
+      if (this.editingTableCell) this.endTableCellEdit();
       return;
     }
     this.selectedIds.clear();
     if (this.editingTextId) this.endTextEdit();
+    if (this.editingTableCell) this.endTableCellEdit();
     this.publishSelection();
   }
 
@@ -239,7 +263,7 @@ export class CanvasInteractionController {
     return this.doc.get(id);
   }
 
-  private selectedIdsOfType(type: "stroke" | "text"): string[] {
+  private selectedIdsOfType(type: "stroke" | "text" | "table"): string[] {
     const out: string[] = [];
     for (const id of this.selectedIds) {
       if (this.selectable(id)?.type === type) out.push(id);
@@ -261,6 +285,7 @@ export class CanvasInteractionController {
    */
   cancelInteractions() {
     if (this.editingTextId) this.endTextEdit();
+    if (this.editingTableCell) this.endTableCellEdit();
     if (this.cropSession) this.commitCrop();
     this.cancelCurrent();
     this.clearObjectSelection();
@@ -276,9 +301,21 @@ export class CanvasInteractionController {
     this.doc.adjustStrokeWidths(this.selectedIdsOfType("stroke"), direction);
   }
 
-  /** Colour applies to the whole selection: strokes and text both have one. */
+  /** Colour applies to the whole selection in one undo step: strokes, text and tables. */
   setSelectionColor(color: string) {
-    this.doc.updateObjects(this.getSelectedIds(), { color });
+    const ids = this.getSelectedIds();
+    if (ids.length === 0) return;
+    this.doc.transact(() => {
+      for (const id of ids) {
+        const m = this.doc.objects.get(id);
+        if (!m) continue;
+        m.set("color", color);
+        if (m.get("type") === "table") {
+          m.set("borderColor", color);
+          m.set("updatedAt", Date.now());
+        }
+      }
+    });
   }
 
   setSelectionFont(fontFamily: FontFamilyId) {
@@ -318,6 +355,7 @@ export class CanvasInteractionController {
     const ids = this.getSelectedIds();
     this.selectedIds.clear();
     if (this.editingTextId) this.endTextEdit(false);
+    if (this.editingTableCell) this.endTableCellEdit();
     this.doc.removeObjects(ids);
     this.publishSelection();
   }
@@ -389,6 +427,7 @@ export class CanvasInteractionController {
       strokeIds: [],
       textIds: [],
       imageIds: [],
+      tableIds: [],
       widths: [],
       strokeTools: [],
       colors: [],
@@ -403,6 +442,9 @@ export class CanvasInteractionController {
       sel.ids.push(id);
       if (isImageLikeObject(o)) {
         sel.imageIds.push(id);
+      } else if (o.type === "table") {
+        sel.tableIds.push(id);
+        sel.colors.push(o.color);
       } else if (o.type === "stroke") {
         sel.strokeIds.push(id);
         sel.widths.push(o.width);
@@ -491,6 +533,114 @@ export class CanvasInteractionController {
     this.doc.setTextProperties([id], { width: clampTextWidth(width) });
   }
 
+  // ---- tables --------------------------------------------------------
+
+  /** Insert a new table centred in the current viewport and select it. */
+  insertTable(
+    rows: number,
+    cols: number,
+    headerRow = true,
+  ): TableObject | null {
+    if (!this.editable) return null;
+    if (this.editingTextId) this.endTextEdit();
+    if (this.editingTableCell) this.endTableCellEdit();
+    const { width, height } = this.renderer.getSize();
+    const center = screenToWorld(
+      { x: width / 2, y: height / 2 },
+      this.viewport,
+    );
+    const style = this.host.getTextStyle();
+    const draft = createTableData({
+      x: 0,
+      y: 0,
+      rows,
+      cols,
+      color: style.color,
+      borderColor: style.color,
+      headerRow,
+      fontFamily: style.fontFamily,
+    });
+    const tw = tableWidth(draft);
+    const th = tableHeight(draft);
+    const obj = this.doc.addTable({
+      ...draft,
+      x: center.x - tw / 2,
+      y: center.y - th / 2,
+    });
+    this.setSelection(null);
+    this.selectedIds = new Set([obj.id]);
+    this.publishSelection();
+    return obj;
+  }
+
+  beginTableCellEdit(tableId: string, row: number, col: number) {
+    const obj = this.doc.get(tableId);
+    if (!obj || obj.type !== "table") return;
+    if (row < 0 || row >= obj.rows || col < 0 || col >= obj.cols) return;
+    if (this.editingTextId) this.endTextEdit();
+    this.doc.closeUndoGroup();
+    const cell = { tableId, row, col };
+    this.editingTableCell = cell;
+    this.renderer.editingTableCell = cell;
+    this.renderer.invalidateStatic();
+    this.host.onEditingTableCellChange?.(cell);
+  }
+
+  endTableCellEdit() {
+    if (!this.editingTableCell) return;
+    this.editingTableCell = null;
+    this.renderer.editingTableCell = null;
+    this.doc.closeUndoGroup();
+    this.renderer.invalidateStatic();
+    this.host.onEditingTableCellChange?.(null);
+  }
+
+  private soleSelectedTable(): TableObject | undefined {
+    const ids = this.selectedIdsOfType("table");
+    if (ids.length !== 1 || this.selectedIds.size !== 1) return undefined;
+    const obj = this.doc.get(ids[0]);
+    return obj?.type === "table" ? obj : undefined;
+  }
+
+  editSelectedTableCell() {
+    const t = this.soleSelectedTable();
+    if (t) this.beginTableCellEdit(t.id, 0, 0);
+  }
+
+  addSelectedTableRow() {
+    const t = this.soleSelectedTable();
+    if (!t) return;
+    const patch = addTableRowData(t);
+    if (patch) this.doc.updateTable(t.id, patch);
+  }
+
+  removeSelectedTableRow() {
+    const t = this.soleSelectedTable();
+    if (!t) return;
+    const patch = removeTableRowData(t);
+    if (patch) this.doc.updateTable(t.id, patch);
+  }
+
+  addSelectedTableCol() {
+    const t = this.soleSelectedTable();
+    if (!t) return;
+    const patch = addTableColData(t);
+    if (patch) this.doc.updateTable(t.id, patch);
+  }
+
+  removeSelectedTableCol() {
+    const t = this.soleSelectedTable();
+    if (!t) return;
+    const patch = removeTableColData(t);
+    if (patch) this.doc.updateTable(t.id, patch);
+  }
+
+  toggleSelectedTableHeader() {
+    const t = this.soleSelectedTable();
+    if (!t) return;
+    this.doc.updateTable(t.id, { headerRow: !t.headerRow });
+  }
+
   // ---- lasso ---------------------------------------------------------
 
   /**
@@ -509,6 +659,7 @@ export class CanvasInteractionController {
     const candidates: CanvasObject[] = [];
     if (filter.ink) candidates.push(...this.renderer.getStrokesInBounds(pb));
     if (filter.text) candidates.push(...this.renderer.getTextsInBounds(pb));
+    if (filter.tables) candidates.push(...this.renderer.getTablesInBounds(pb));
     if (filter.images) candidates.push(...this.renderer.getPagesInBounds(pb));
     return lassoHits(candidates, poly, filter).map((o) => o.id);
   }
@@ -807,6 +958,10 @@ export class CanvasInteractionController {
       this.endTextEdit();
       return;
     }
+    if (this.editingTableCell) {
+      this.endTableCellEdit();
+      return;
+    }
 
     const tool = this.host.getTool();
     const fingerNavigates = e.pointerType === "touch" && this.host.stylusSeen();
@@ -895,6 +1050,12 @@ export class CanvasInteractionController {
           this.beginTextInteraction(text, sp, e);
           return;
         }
+        const table = this.renderer.hitTestTable(wp);
+        if (table) {
+          this.setSelection(null);
+          this.beginTableInteraction(table, wp, sp, e);
+          return;
+        }
         const page = this.renderer.hitTestPage(wp);
         if (page) {
           this.setSelection(page.id);
@@ -923,6 +1084,11 @@ export class CanvasInteractionController {
       );
       if (text) {
         this.beginTextInteraction(text, sp, e);
+        return;
+      }
+      const table = this.renderer.hitTestTable(wp);
+      if (table) {
+        this.beginTableInteraction(table, wp, sp, e);
         return;
       }
       this.lastTap = null;
@@ -964,7 +1130,7 @@ export class CanvasInteractionController {
 
     if (tool === "lasso") {
       if (this.selectedIds.size > 0 && this.pointInSelection(wp)) {
-        // Double-tapping a selected text box opens it for editing.
+        // Double-tapping a selected text box or table cell opens it for editing.
         const text = this.renderer.hitTestText(wp);
         if (
           text
@@ -973,6 +1139,19 @@ export class CanvasInteractionController {
         ) {
           this.beginTextEdit(text.id);
           return;
+        }
+        const table = this.renderer.hitTestTable(wp);
+        if (
+          table
+          && this.selectedIds.has(table.id)
+          && this.isDoubleTap(sp, table.id)
+        ) {
+          const hit = hitTestTableCell(table, wp);
+          if (hit) {
+            e.preventDefault();
+            this.beginTableCellEdit(table.id, hit.row, hit.col);
+            return;
+          }
         }
         this.state = {
           type: "movingSelection",
@@ -989,6 +1168,11 @@ export class CanvasInteractionController {
       );
       if (text) {
         this.beginTextInteraction(text, sp, e);
+        return;
+      }
+      const table = this.renderer.hitTestTable(wp);
+      if (table) {
+        this.beginTableInteraction(table, wp, sp, e);
         return;
       }
       this.state = {
@@ -1022,6 +1206,34 @@ export class CanvasInteractionController {
     if (doubled) {
       e.preventDefault(); // keep focus for the editor (see the text tool above)
       this.beginTextEdit(text.id);
+      this.state = { type: "idle" };
+      return;
+    }
+    this.state = {
+      type: "movingSelection",
+      pointerId: e.pointerId,
+      start: sp,
+      moved: false,
+    };
+    this.updateCursor();
+  }
+
+  /** Click selects a table; a second click opens the clicked cell for editing. */
+  private beginTableInteraction(
+    table: TableObject,
+    wp: Point,
+    sp: Point,
+    e: PointerEvent,
+  ) {
+    const doubled = this.isDoubleTap(sp, table.id);
+    if (!e.shiftKey && !this.selectedIds.has(table.id)) {
+      this.selectedIds = new Set([table.id]);
+    } else if (e.shiftKey) this.selectedIds.add(table.id);
+    this.publishSelection();
+    if (doubled) {
+      const hit = hitTestTableCell(table, wp) ?? { row: 0, col: 0 };
+      e.preventDefault();
+      this.beginTableCellEdit(table.id, hit.row, hit.col);
       this.state = { type: "idle" };
       return;
     }

@@ -21,23 +21,32 @@ export function SelectionBar() {
   const selection = useToolStore((s) => s.selection);
   const commands = useToolStore((s) => s.selectionCommands);
   const editing = useToolStore((s) => s.editingTextId);
+  const editingCell = useToolStore((s) => s.editingTableCell);
   const cropping = useToolStore((s) => s.croppingImageId);
-  if (!selection || !commands || editing || cropping) return null;
+  if (!selection || !commands || editing || editingCell || cropping) {
+    return null;
+  }
 
   const { value, mixed } = summarise(selection.widths);
   const n = selection.ids.length;
   const strokes = selection.strokeIds.length;
   const texts = selection.textIds.length;
   const images = selection.imageIds.length;
-  const kinds = [strokes && "ink", texts && "text", images && "images"].filter(
-    Boolean,
-  ).length;
+  const tables = selection.tableIds.length;
+  const kinds = [
+    strokes && "ink",
+    texts && "text",
+    images && "images",
+    tables && "tables",
+  ].filter(Boolean).length;
   const what = kinds > 1
     ? `${n} items`
     : texts
     ? `${texts} text ${texts === 1 ? "box" : "boxes"}`
     : images
     ? `${images} ${images === 1 ? "image" : "images"}`
+    : tables
+    ? `${tables} ${tables === 1 ? "table" : "tables"}`
     : `${n} ${n === 1 ? "item" : "items"}`;
 
   return (
@@ -89,7 +98,7 @@ export function SelectionBar() {
           &#8631;
         </button>
       </div>
-      {texts === 1 && strokes === 0 && images === 0 && (
+      {texts === 1 && strokes === 0 && images === 0 && tables === 0 && (
         <button
           type="button"
           className="btn btn-sm"
@@ -98,7 +107,64 @@ export function SelectionBar() {
           Edit text
         </button>
       )}
-      {images === 1 && strokes === 0 && texts === 0 && (
+      {tables === 1 && strokes === 0 && texts === 0 && images === 0 && (
+        <>
+          <div className="stepper" role="group" aria-label="Rows">
+            <button
+              type="button"
+              aria-label="Remove row"
+              title="Remove row"
+              onClick={() => commands.removeTableRow()}
+            >
+              &minus;
+            </button>
+            <span className="stepper-value">Row</span>
+            <button
+              type="button"
+              aria-label="Add row"
+              title="Add row"
+              onClick={() => commands.addTableRow()}
+            >
+              +
+            </button>
+          </div>
+          <div className="stepper" role="group" aria-label="Columns">
+            <button
+              type="button"
+              aria-label="Remove column"
+              title="Remove column"
+              onClick={() => commands.removeTableCol()}
+            >
+              &minus;
+            </button>
+            <span className="stepper-value">Col</span>
+            <button
+              type="button"
+              aria-label="Add column"
+              title="Add column"
+              onClick={() => commands.addTableCol()}
+            >
+              +
+            </button>
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm"
+            title="Toggle shaded header row"
+            onClick={() => commands.toggleTableHeader()}
+          >
+            Header
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => commands.editTableCell()}
+          >
+            Edit cell
+          </button>
+        </>
+      )}
+      {images === 1 && strokes === 0 && texts === 0 && tables === 0 && (
         <button
           type="button"
           className="btn btn-sm"
