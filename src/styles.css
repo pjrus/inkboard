@@ -2195,3 +2195,26 @@ button {
 .text-floating-toolbar.below {
   transform: translate(-50%, 0);
 }
+
+.custom-bg-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.custom-hex-input {
+  width: 74px;
+  height: 28px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  outline: none;
+}
+
+.custom-hex-input:focus {
+  border-color: var(--accent);
+}
