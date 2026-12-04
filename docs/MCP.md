@@ -4,9 +4,9 @@ Inkboard's Model Context Protocol (MCP) integration exposes local boards to AI
 assistants and external tools for structured reading, querying, exporting, and
 CRDT-safe authoring.
 
-> **Branch status:** The MCP server implementation lives in
-> `packages/mcp-server` on the `feat/mcp-integration` branch (MCP v2
-> `2026-07-28` SDK).
+> **Status:** Implemented in `packages/mcp-server` (MCP v2 `2026-07-28` SDK).
+> See also [docs/mcp-tutorial.md](mcp-tutorial.md) and
+> [docs/mcp-server-plan.md](mcp-server-plan.md).
 
 ## Architecture
 
