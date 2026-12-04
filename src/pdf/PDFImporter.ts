@@ -172,7 +172,7 @@ export async function importPDF(opts: ImportOptions): Promise<ImportResult> {
         const base = page.getViewport({ scale: 1 });
         const scale = Math.min(
           RASTER_SCALE,
-          MAX_RASTER_DIMENSION / Math.max(base.width, base.height),
+          MAX_RASTER_DIMENSION / Math.max(1, base.width, base.height),
         );
         const vp = page.getViewport({ scale });
         canvas.width = Math.ceil(vp.width);

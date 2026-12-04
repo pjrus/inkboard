@@ -341,13 +341,17 @@ export class InkboardFileBackend implements BoardBackend {
 
   private async resolveBoardFilePath(boardId: string): Promise<string> {
     const { rel } = parseBoardId(boardId);
-    return this.isFile
-      ? (rel === path.basename(this.rootPath)
-        ? this.rootPath
-        : (() => {
-          throw new Error(`Archive "${rel}" does not match configured file.`);
-        })())
-      : resolveSandboxedPath(this.rootPath, rel);
+    if (this.isFile) {
+      if (rel === path.basename(this.rootPath)) return this.rootPath;
+      throw new Error(`Archive "${rel}" does not match configured file.`);
+    }
+    if (
+      !rel.toLowerCase().endsWith(".inkboard")
+      || path.basename(rel) !== rel
+    ) {
+      throw new Error(`Invalid archive name "${rel}".`);
+    }
+    return resolveSandboxedPath(this.rootPath, rel);
   }
 
   private async loadBoard(
@@ -386,8 +390,12 @@ function parseBoardId(boardId: string): { rel: string; index: number; } {
     );
   }
   const rel = boardId.slice(0, hashIdx);
-  const index = Number(boardId.slice(hashIdx + 1));
-  if (!Number.isInteger(index) || index < 0) {
+  const rawIdx = boardId.slice(hashIdx + 1);
+  if (!/^\d+$/.test(rawIdx)) {
+    throw new Error(`Invalid board index in "${boardId}".`);
+  }
+  const index = Number(rawIdx);
+  if (!Number.isSafeInteger(index) || index < 0) {
     throw new Error(`Invalid board index in "${boardId}".`);
   }
   return { rel, index };
@@ -471,6 +479,7 @@ async function writeArchiveAtomic(archive: ParsedArchive): Promise<void> {
   const header: BackupHeader = {
     version: SUPPORTED_VERSION,
     boards: archive.boards.map((b) => ({
+      ...(b.id ? { id: b.id } : {}),
       name: b.name,
       createdAt: b.createdAt,
       updatedAt: b.updatedAt,

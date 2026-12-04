@@ -43,7 +43,7 @@ export class DocumentPersistence {
   }
 
   /** Load all persisted updates into the document. */
-  async load(): Promise<{ updateCount: number; }> {
+  async load(opts?: { compact?: boolean; }): Promise<{ updateCount: number; }> {
     const rows = await getDB()
       .updates.where("boardId")
       .equals(this.boardId)
@@ -59,7 +59,7 @@ export class DocumentPersistence {
         console.error("Skipping corrupt CRDT update row", row.id, err);
       }
     }
-    if (rows.length > COMPACT_THRESHOLD) {
+    if (opts?.compact !== false && rows.length > COMPACT_THRESHOLD) {
       void this.compact().catch((err) =>
         console.error("Failed to compact CRDT updates on load", err)
       );
@@ -100,41 +100,44 @@ export class DocumentPersistence {
     this.queue = [];
     const merged = batch.length === 1 ? batch[0] : Y.mergeUpdates(batch);
     this.flushing = (async () => {
-      let saved = false;
       try {
-        const db = getDB();
-        await db.transaction("rw", db.updates, db.boards, async () => {
-          await db.updates.add({
-            boardId: this.boardId,
-            update: merged,
-            createdAt: Date.now(),
+        let saved = false;
+        try {
+          const db = getDB();
+          await db.transaction("rw", db.updates, db.boards, async () => {
+            if (!(await db.boards.get(this.boardId))) return;
+            await db.updates.add({
+              boardId: this.boardId,
+              update: merged,
+              createdAt: Date.now(),
+            });
+            await db.boards.update(this.boardId, {
+              updatedAt: Date.now(),
+              background: this.doc.getBackground(),
+              objectCounts: this.doc.getObjectCounts(),
+            });
+            saved = true;
           });
-          await db.boards.update(this.boardId, {
-            updatedAt: Date.now(),
-            background: this.doc.getBackground(),
-            objectCounts: this.doc.getObjectCounts(),
-          });
-        });
-        saved = true;
-        if (this.queue.length === 0) this.setStatus("saved");
-      } catch (err) {
-        console.error("Failed to persist CRDT update", err);
-        // Put the batch back so a later flush retries it.
-        this.queue.unshift(merged);
-        this.setStatus("error");
+          if (this.queue.length === 0) this.setStatus("saved");
+        } catch (err) {
+          console.error("Failed to persist CRDT update", err);
+          // Put the batch back so a later flush retries it.
+          this.queue.unshift(merged);
+          this.setStatus("error");
+        }
+        if (saved) {
+          try {
+            const count = await getDB()
+              .updates.where("boardId")
+              .equals(this.boardId)
+              .count();
+            if (count > COMPACT_THRESHOLD) await this.compact();
+          } catch (err) {
+            console.error("Failed to compact CRDT updates", err);
+          }
+        }
       } finally {
         this.flushing = null;
-      }
-      if (saved) {
-        try {
-          const count = await getDB()
-            .updates.where("boardId")
-            .equals(this.boardId)
-            .count();
-          if (count > COMPACT_THRESHOLD) await this.compact();
-        } catch (err) {
-          console.error("Failed to compact CRDT updates", err);
-        }
       }
     })();
     await this.flushing;

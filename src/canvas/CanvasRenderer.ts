@@ -35,6 +35,7 @@ import { pencilFill } from "./pencilGrain";
 import { strokeAlpha, strokeOutline, type XY } from "./strokeGeometry";
 import {
   cellIndex,
+  getCellStyle,
   TABLE_CELL_PAD_X,
   TABLE_CELL_PAD_Y,
   tableHeight,
@@ -140,6 +141,9 @@ export class CanvasRenderer {
   textResize: { id: string; width: number; } | null = null;
   /** The text box whose DOM editor is open; drawn by the overlay, not here. */
   editingTextId: string | null = null;
+  /** The table cell currently selected at the cell level, if any. */
+  selectedTableCell: { tableId: string; row: number; col: number; } | null =
+    null;
   /** The table cell whose DOM editor is open, if any. */
   editingTableCell: { tableId: string; row: number; col: number; } | null =
     null;
@@ -911,6 +915,25 @@ export class CanvasRenderer {
         ctx.fillRect(table.x, table.y, w, hh);
       }
 
+      // Per-cell background fills
+      if (table.cellStyles) {
+        let fy = table.y;
+        for (let r = 0; r < table.rows; r++) {
+          const rh = table.rowHeights[r] ?? 44;
+          let fx = table.x;
+          for (let c = 0; c < table.cols; c++) {
+            const cw = table.colWidths[c] ?? 140;
+            const bg = getCellStyle(table, r, c)?.backgroundColor;
+            if (bg && bg !== "transparent") {
+              ctx.fillStyle = bg;
+              ctx.fillRect(fx, fy, cw, rh);
+            }
+            fx += cw;
+          }
+          fy += rh;
+        }
+      }
+
       // Grid lines and outer border
       ctx.strokeStyle = table.borderColor;
       ctx.lineWidth = 1.5;
@@ -945,9 +968,9 @@ export class CanvasRenderer {
       const editing = this.editingTableCell?.tableId === table.id
         ? this.editingTableCell
         : null;
-      const baseFont = canvasFont(table.fontFamily, table.fontSize);
-      const headerFont = `600 ${baseFont}`;
-      const lineHeight = table.fontSize * 1.3;
+      const selectedCell = this.selectedTableCell?.tableId === table.id
+        ? this.selectedTableCell
+        : null;
 
       let cy = table.y;
       for (let r = 0; r < table.rows; r++) {
@@ -958,28 +981,138 @@ export class CanvasRenderer {
           const isEditingCell = editing !== null
             && editing.row === r
             && editing.col === c;
+          const isSelectedCell = selectedCell !== null
+            && selectedCell.row === r
+            && selectedCell.col === c;
+
+          // Visual highlight for a selected cell (level 2) when not editing
+          if (isSelectedCell && !isEditingCell) {
+            ctx.save();
+            ctx.fillStyle = this.theme.selectionFill;
+            ctx.fillRect(cx, cy, cw, rh);
+            ctx.strokeStyle = this.theme.accent;
+            ctx.lineWidth = Math.max(1.5, 2 / this.viewport.scale);
+            ctx.strokeRect(cx + 0.75, cy + 0.75, cw - 1.5, rh - 1.5);
+            ctx.restore();
+          }
+
           const text = table.cells[cellIndex(table.cols, r, c)] ?? "";
           if (!isEditingCell && text !== "") {
+            const style = getCellStyle(table, r, c);
+            const cellFontFamily = style?.fontFamily ?? table.fontFamily;
+            const cellFontSize = style?.fontSize ?? table.fontSize;
+            const cellColor = style?.color ?? table.color;
+            const cellAlign = style?.textAlign ?? "left";
+            const isHeader = Boolean(table.headerRow && r === 0);
+
             ctx.save();
             ctx.beginPath();
             ctx.rect(cx + 2, cy + 2, Math.max(0, cw - 4), Math.max(0, rh - 4));
             ctx.clip();
-            ctx.fillStyle = table.color;
-            ctx.font = table.headerRow && r === 0 ? headerFont : baseFont;
-            ctx.textAlign = "left";
+            ctx.fillStyle = cellColor;
             ctx.textBaseline = "middle";
             const lines = text.split("\n");
-            const totalTextH = lines.length * lineHeight;
+            const effectiveLineFontSize = style?.runs && style.runs.length > 0
+              ? Math.max(
+                cellFontSize,
+                ...style.runs.map((run) => run.fontSize ?? cellFontSize),
+              )
+              : cellFontSize;
+            const effectiveLineHeight = effectiveLineFontSize * 1.3;
+            const totalTextH = lines.length * effectiveLineHeight;
             const startY = cy + Math.max(
-              TABLE_CELL_PAD_Y + lineHeight / 2,
-              (rh - totalTextH) / 2 + lineHeight / 2,
+              TABLE_CELL_PAD_Y + effectiveLineHeight / 2,
+              (rh - totalTextH) / 2 + effectiveLineHeight / 2,
             );
-            for (let i = 0; i < lines.length; i++) {
-              ctx.fillText(
-                lines[i],
-                cx + TABLE_CELL_PAD_X,
-                startY + i * lineHeight,
-              );
+
+            if (style?.runs && style.runs.length > 0) {
+              ctx.textAlign = "left";
+              const offsets = mapLineOffsets(text, lines);
+              for (let i = 0; i < lines.length; i++) {
+                const line = lines[i];
+                if (line === "") continue;
+                const slices = sliceRuns(style.runs, offsets[i], line.length);
+                const widths = slices.map((run) => {
+                  ctx.font = canvasFont(
+                    run.fontFamily ?? cellFontFamily,
+                    run.fontSize ?? cellFontSize,
+                    {
+                      bold: run.bold || isHeader,
+                      italic: run.italic,
+                    },
+                  );
+                  return ctx.measureText(run.text).width;
+                });
+                const actualWidth = widths.reduce((sum, v) => sum + v, 0);
+                let cursorX = cx + TABLE_CELL_PAD_X;
+                if (cellAlign === "center") {
+                  cursorX = cx + Math.max(TABLE_CELL_PAD_X, (cw - actualWidth) / 2);
+                } else if (cellAlign === "right") {
+                  cursorX = cx + Math.max(
+                    TABLE_CELL_PAD_X,
+                    cw - TABLE_CELL_PAD_X - actualWidth,
+                  );
+                }
+                const lineY = startY + i * effectiveLineHeight;
+                for (let j = 0; j < slices.length; j++) {
+                  const run = slices[j];
+                  const rw = widths[j];
+                  const runFontSize = run.fontSize ?? cellFontSize;
+                  const runColor = run.color ?? cellColor;
+                  ctx.font = canvasFont(
+                    run.fontFamily ?? cellFontFamily,
+                    runFontSize,
+                    {
+                      bold: run.bold || isHeader,
+                      italic: run.italic,
+                    },
+                  );
+                  ctx.fillStyle = runColor;
+                  ctx.fillText(run.text, cursorX, lineY);
+                  if (run.underline) {
+                    const uy = lineY + Math.max(1, runFontSize * 0.42);
+                    ctx.strokeStyle = runColor;
+                    ctx.lineWidth = Math.max(1, runFontSize * 0.06);
+                    ctx.beginPath();
+                    ctx.moveTo(cursorX, uy);
+                    ctx.lineTo(cursorX + rw, uy);
+                    ctx.stroke();
+                  }
+                  cursorX += rw;
+                }
+              }
+            } else {
+              const isBold = Boolean(style?.bold || isHeader);
+              const isItalic = Boolean(style?.italic);
+              ctx.font = canvasFont(cellFontFamily, cellFontSize, {
+                bold: isBold,
+                italic: isItalic,
+              });
+              ctx.textAlign = cellAlign;
+              const textX = cellAlign === "center"
+                ? cx + cw / 2
+                : cellAlign === "right"
+                ? cx + cw - TABLE_CELL_PAD_X
+                : cx + TABLE_CELL_PAD_X;
+              for (let i = 0; i < lines.length; i++) {
+                const lineY = startY + i * effectiveLineHeight;
+                ctx.fillText(lines[i], textX, lineY);
+                if (style?.underline && lines[i] !== "") {
+                  const lw = ctx.measureText(lines[i]).width;
+                  const ux = cellAlign === "center"
+                    ? textX - lw / 2
+                    : cellAlign === "right"
+                    ? textX - lw
+                    : textX;
+                  const uy = lineY + Math.max(1, cellFontSize * 0.42);
+                  ctx.strokeStyle = cellColor;
+                  ctx.lineWidth = Math.max(1, cellFontSize * 0.06);
+                  ctx.beginPath();
+                  ctx.moveTo(ux, uy);
+                  ctx.lineTo(ux + lw, uy);
+                  ctx.stroke();
+                }
+              }
             }
             ctx.restore();
           }

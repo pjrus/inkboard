@@ -122,6 +122,10 @@ describe("InkboardFileBackend (.inkboard offline archives)", () => {
     await expect(backend.listBoards()).rejects.toThrow(
       /invalid archive header/,
     );
+    await expect(backend.getBoardSummary("concurrent.inkboard#")).rejects
+      .toThrow(/Invalid board index/);
+    await expect(backend.getBoardSummary("secret.json#0")).rejects
+      .toThrow(/Invalid archive name/);
   });
 
   it("preserves both boards on concurrent createBoard in an empty directory", async () => {

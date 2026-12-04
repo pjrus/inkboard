@@ -1,5 +1,13 @@
+import { pencilFill } from "../canvas/pencilGrain";
 import { strokeAlpha, strokeOutline } from "../canvas/strokeGeometry";
-import { cellIndex, tableHeight, tableWidth } from "../canvas/tableGeometry";
+import {
+  cellIndex,
+  getCellStyle,
+  TABLE_CELL_PAD_X,
+  TABLE_CELL_PAD_Y,
+  tableHeight,
+  tableWidth,
+} from "../canvas/tableGeometry";
 import { objectCenter } from "../canvas/transform";
 import type { CanvasDocument } from "../document/crdt";
 import {
@@ -45,9 +53,12 @@ export async function renderBoardPreview(
     maxX: 400,
     maxY: 300,
   };
+  const safeMaxDim = Number.isFinite(maxDimension)
+    ? Math.min(4096, Math.max(64, Math.round(maxDimension)))
+    : 1200;
   const worldW = Math.max(1, boundsWidth(bounds));
   const worldH = Math.max(1, boundsHeight(bounds));
-  const scale = Math.min(1, maxDimension / Math.max(worldW, worldH));
+  const scale = Math.min(1, safeMaxDim / Math.max(worldW, worldH));
   const pxW = Math.max(1, Math.round(worldW * scale));
   const pxH = Math.max(1, Math.round(worldH * scale));
 
@@ -87,11 +98,11 @@ export async function renderBoardPreview(
   for (const img of images) {
     await drawImage(ctx, img);
   }
-  for (const stroke of strokes) {
-    drawStroke(ctx, stroke);
-  }
   for (const table of tables) {
     drawTable(ctx, table);
+  }
+  for (const stroke of strokes) {
+    drawStroke(ctx, stroke);
   }
   for (const text of texts) {
     drawText(ctx, text);
@@ -168,7 +179,9 @@ function drawStroke(
     ctx.quadraticCurveTo(x1, y1, (x1 + x2) / 2, (y1 + y2) / 2);
   }
   ctx.closePath();
-  ctx.fillStyle = stroke.color;
+  ctx.fillStyle = stroke.tool === "pencil"
+    ? pencilFill(ctx, stroke.color)
+    : stroke.color;
   ctx.globalAlpha = strokeAlpha(stroke.tool);
   if (stroke.tool === "highlighter") {
     ctx.globalCompositeOperation = "multiply";
@@ -190,9 +203,32 @@ function drawTable(ctx: CanvasRenderingContext2D, table: TableObject): void {
     ctx.translate(-c.x, -c.y);
   }
 
+  if (table.backgroundColor && table.backgroundColor !== "transparent") {
+    ctx.fillStyle = table.backgroundColor;
+    ctx.fillRect(table.x, table.y, totalW, totalH);
+  }
+
   if (table.headerRow && table.rowHeights.length > 0) {
-    ctx.fillStyle = table.headerBackground ?? "rgba(128,128,128,0.12)";
+    ctx.fillStyle = table.headerBackground ?? "rgba(128,128,128,0.14)";
     ctx.fillRect(table.x, table.y, totalW, table.rowHeights[0]);
+  }
+
+  if (table.cellStyles) {
+    let fy = table.y;
+    for (let r = 0; r < table.rows; r++) {
+      const rh = table.rowHeights[r] ?? 44;
+      let fx = table.x;
+      for (let c = 0; c < table.cols; c++) {
+        const cw = table.colWidths[c] ?? 140;
+        const bg = getCellStyle(table, r, c)?.backgroundColor;
+        if (bg && bg !== "transparent") {
+          ctx.fillStyle = bg;
+          ctx.fillRect(fx, fy, cw, rh);
+        }
+        fx += cw;
+      }
+      fy += rh;
+    }
   }
 
   ctx.strokeStyle = table.borderColor ?? table.color;
@@ -200,35 +236,59 @@ function drawTable(ctx: CanvasRenderingContext2D, table: TableObject): void {
   ctx.strokeRect(table.x, table.y, totalW, totalH);
 
   let cx = table.x;
-  for (let col = 0; col < table.colWidths.length - 1; col++) {
-    cx += table.colWidths[col];
+  for (let col = 0; col < table.cols - 1; col++) {
+    cx += table.colWidths[col] ?? 140;
     ctx.beginPath();
     ctx.moveTo(cx, table.y);
     ctx.lineTo(cx, table.y + totalH);
     ctx.stroke();
   }
   let ry = table.y;
-  for (let row = 0; row < table.rowHeights.length - 1; row++) {
-    ry += table.rowHeights[row];
+  for (let row = 0; row < table.rows - 1; row++) {
+    ry += table.rowHeights[row] ?? 44;
     ctx.beginPath();
     ctx.moveTo(table.x, ry);
     ctx.lineTo(table.x + totalW, ry);
     ctx.stroke();
   }
+  if (table.headerRow && table.rows > 1) {
+    const headerY = table.y + (table.rowHeights[0] ?? 44);
+    ctx.beginPath();
+    ctx.lineWidth = 2;
+    ctx.moveTo(table.x, headerY);
+    ctx.lineTo(table.x + totalW, headerY);
+    ctx.stroke();
+  }
 
-  const padX = 8;
-  const lineHeight = table.fontSize * 1.3;
-  ctx.fillStyle = table.color;
-  ctx.textAlign = "left";
-  ctx.textBaseline = "alphabetic";
+  ctx.textBaseline = "middle";
   let cellY = table.y;
   for (let r = 0; r < table.rows; r++) {
-    const rh = table.rowHeights[r] ?? 36;
+    const rh = table.rowHeights[r] ?? 44;
+    const isHeader = Boolean(table.headerRow && r === 0);
     let cellX = table.x;
     for (let col = 0; col < table.cols; col++) {
-      const cw = table.colWidths[col] ?? 120;
+      const cw = table.colWidths[col] ?? 140;
       const raw = table.cells[cellIndex(table.cols, r, col)] ?? "";
       if (raw) {
+        const style = getCellStyle(table, r, col);
+        const cellFontFamily = style?.fontFamily ?? table.fontFamily;
+        const cellFontSize = style?.fontSize ?? table.fontSize;
+        const cellColor = style?.color ?? table.color;
+        const cellAlign = style?.textAlign ?? "left";
+        const lines = raw.split("\n");
+        const maxFontSize = style?.runs && style.runs.length > 0
+          ? Math.max(
+            cellFontSize,
+            ...style.runs.map((run) => run.fontSize ?? cellFontSize),
+          )
+          : cellFontSize;
+        const lineHeight = maxFontSize * 1.3;
+        const totalTextH = lines.length * lineHeight;
+        const startY = cellY + Math.max(
+          TABLE_CELL_PAD_Y + lineHeight / 2,
+          (rh - totalTextH) / 2 + lineHeight / 2,
+        );
+
         ctx.save();
         ctx.beginPath();
         ctx.rect(
@@ -238,18 +298,87 @@ function drawTable(ctx: CanvasRenderingContext2D, table: TableObject): void {
           Math.max(0, rh - 4),
         );
         ctx.clip();
-        ctx.font = canvasFont(
-          table.fontFamily,
-          table.fontSize,
-          table.headerRow && r === 0 ? { bold: true } : undefined,
-        );
-        const lines = raw.split("\n");
-        for (let i = 0; i < lines.length; i++) {
-          ctx.fillText(
-            lines[i],
-            cellX + padX,
-            cellY + 8 + table.fontSize + i * lineHeight,
-          );
+        if (style?.runs && style.runs.length > 0) {
+          ctx.textAlign = "left";
+          const offsets = mapLineOffsets(raw, lines);
+          for (let i = 0; i < lines.length; i++) {
+            const line = lines[i];
+            if (line === "") continue;
+            const slices = sliceRuns(style.runs, offsets[i], line.length);
+            const widths = slices.map((run) => {
+              ctx.font = canvasFont(
+                run.fontFamily ?? cellFontFamily,
+                run.fontSize ?? cellFontSize,
+                { bold: run.bold || isHeader, italic: run.italic },
+              );
+              return ctx.measureText(run.text).width;
+            });
+            const actualWidth = widths.reduce((sum, v) => sum + v, 0);
+            let drawX = cellX + TABLE_CELL_PAD_X;
+            if (cellAlign === "center") {
+              drawX = cellX + Math.max(TABLE_CELL_PAD_X, (cw - actualWidth) / 2);
+            } else if (cellAlign === "right") {
+              drawX = cellX + Math.max(
+                TABLE_CELL_PAD_X,
+                cw - TABLE_CELL_PAD_X - actualWidth,
+              );
+            }
+            const lineY = startY + i * lineHeight;
+            for (let j = 0; j < slices.length; j++) {
+              const run = slices[j];
+              const rw = widths[j];
+              const rSize = run.fontSize ?? cellFontSize;
+              const rColor = run.color ?? cellColor;
+              ctx.font = canvasFont(
+                run.fontFamily ?? cellFontFamily,
+                rSize,
+                { bold: run.bold || isHeader, italic: run.italic },
+              );
+              ctx.fillStyle = rColor;
+              ctx.fillText(run.text, drawX, lineY);
+              if (run.underline) {
+                const uy = lineY + Math.max(1, rSize * 0.42);
+                ctx.strokeStyle = rColor;
+                ctx.lineWidth = Math.max(1, rSize * 0.06);
+                ctx.beginPath();
+                ctx.moveTo(drawX, uy);
+                ctx.lineTo(drawX + rw, uy);
+                ctx.stroke();
+              }
+              drawX += rw;
+            }
+          }
+        } else {
+          ctx.fillStyle = cellColor;
+          ctx.font = canvasFont(cellFontFamily, cellFontSize, {
+            bold: Boolean(style?.bold || isHeader),
+            italic: Boolean(style?.italic),
+          });
+          ctx.textAlign = cellAlign;
+          const textX = cellAlign === "center"
+            ? cellX + cw / 2
+            : cellAlign === "right"
+            ? cellX + cw - TABLE_CELL_PAD_X
+            : cellX + TABLE_CELL_PAD_X;
+          for (let i = 0; i < lines.length; i++) {
+            const lineY = startY + i * lineHeight;
+            ctx.fillText(lines[i], textX, lineY);
+            if (style?.underline && lines[i] !== "") {
+              const lw = ctx.measureText(lines[i]).width;
+              const ux = cellAlign === "center"
+                ? textX - lw / 2
+                : cellAlign === "right"
+                ? textX - lw
+                : textX;
+              const uy = lineY + Math.max(1, cellFontSize * 0.42);
+              ctx.strokeStyle = cellColor;
+              ctx.lineWidth = Math.max(1, cellFontSize * 0.06);
+              ctx.beginPath();
+              ctx.moveTo(ux, uy);
+              ctx.lineTo(ux + lw, uy);
+              ctx.stroke();
+            }
+          }
         }
         ctx.restore();
       }

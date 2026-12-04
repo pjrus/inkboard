@@ -2,18 +2,28 @@ import * as Y from "yjs";
 import { computeBoundsFlat } from "../canvas/strokeGeometry";
 import { objectCenter, rotatePoint } from "../canvas/transform";
 import { nextFontSizeStep } from "../text/textCommands";
-import { runsFromDelta } from "../text/textFormatting";
+import {
+  formatRuns,
+  type InlineRunAttrs,
+  normalizeRuns,
+  runsFromDelta,
+  spliceRuns,
+  type TypingStyle,
+} from "../text/textFormatting";
 import { DEFAULT_BACKGROUND, legacyBackground } from "../theme/canvasTheme";
 import { newId } from "./ids";
 import type {
   CanvasObject,
+  FontFamilyId,
   ImageCrop,
   ImageObject,
   PDFDocumentMetadata,
   PDFLayout,
   StrokeObject,
+  TableCellStyle,
   TableObject,
   TextObject,
+  TextRun,
 } from "./schema";
 import { nextWidthStep } from "./strokeCommands";
 
@@ -229,9 +239,25 @@ export class CanvasDocument {
       updatedAt: now,
     };
     const fn = () => {
-      const m = toYMap({ ...obj, text: undefined });
+      const m = toYMap({ ...obj, text: undefined, runs: undefined });
       const ytext = new Y.Text();
-      if (obj.text) ytext.insert(0, obj.text);
+      if (obj.runs && obj.runs.length > 0) {
+        let pos = 0;
+        for (const run of obj.runs) {
+          const attrs: Record<string, boolean> = {};
+          if (run.bold) attrs.bold = true;
+          if (run.italic) attrs.italic = true;
+          if (run.underline) attrs.underline = true;
+          ytext.insert(
+            pos,
+            run.text,
+            Object.keys(attrs).length > 0 ? attrs : undefined,
+          );
+          pos += run.text.length;
+        }
+      } else if (obj.text) {
+        ytext.insert(0, obj.text);
+      }
       m.set("text", ytext);
       this.objects.set(obj.id, m);
     };
@@ -269,6 +295,13 @@ export class CanvasDocument {
       colWidths: input.colWidths.slice(),
       rowHeights: input.rowHeights.slice(),
       cells: input.cells.slice(),
+      ...(input.cellStyles
+        ? {
+          cellStyles: input.cellStyles.map((s) =>
+            s ? { ...s, ...(s.runs ? { runs: s.runs.map((r) => ({ ...r })) } : {}) } : null
+          ),
+        }
+        : {}),
       createdAt: now,
       updatedAt: now,
     };
@@ -291,15 +324,217 @@ export class CanvasDocument {
     if (row < 0 || row >= rows || col < 0 || col >= cols) return;
     const idx = row * cols + col;
     const current = (m.get("cells") as string[]) ?? [];
-    if (current[idx] === value) return;
+    const prevValue = current[idx] ?? "";
+    if (prevValue === value) return;
     const next = current.slice();
     next[idx] = value;
+
+    const currentStyles = m.get("cellStyles") as
+      | (TableCellStyle | null)[]
+      | undefined;
+    const cellStyle = currentStyles?.[idx] ?? undefined;
+    const hasCellTyping = Boolean(
+      cellStyle
+        && (cellStyle.bold
+          || cellStyle.italic
+          || cellStyle.underline
+          || cellStyle.fontFamily
+          || cellStyle.fontSize
+          || cellStyle.color),
+    );
+    let nextStyles: (TableCellStyle | null)[] | undefined;
+    if (cellStyle?.runs || hasCellTyping) {
+      const typingStyle: TypingStyle = {
+        bold: cellStyle?.bold,
+        italic: cellStyle?.italic,
+        underline: cellStyle?.underline,
+        fontFamily: cellStyle?.fontFamily,
+        fontSize: cellStyle?.fontSize,
+        color: cellStyle?.color,
+      };
+      const updatedRuns = spliceRuns(
+        cellStyle?.runs,
+        prevValue,
+        value,
+        typingStyle,
+      );
+      nextStyles = currentStyles
+        ? currentStyles.slice()
+        : Array.from({ length: rows * cols }, () => null);
+      while (nextStyles.length < rows * cols) nextStyles.push(null);
+      const updatedCell: TableCellStyle = { ...(cellStyle ?? {}) };
+      if (updatedRuns) updatedCell.runs = updatedRuns;
+      else delete updatedCell.runs;
+      nextStyles[idx] = Object.keys(updatedCell).length > 0
+        ? updatedCell
+        : null;
+    }
+
     const fn = () => {
       m.set("cells", next);
+      if (nextStyles) {
+        if (nextStyles.some((s) => s !== null)) m.set("cellStyles", nextStyles);
+        else m.delete("cellStyles");
+      }
       m.set("updatedAt", Date.now());
     };
     if (grouped) this.transactGrouped(fn);
     else this.transact(fn);
+  }
+
+  /**
+   * Update a cell's active typing defaults (font, fontSize, bold, italic, underline)
+   * used for newly typed characters. Existing text in the cell preserves its own
+   * font/size by pinning unstyled runs to the previous effective style.
+   */
+  setTableCellTypingStyle(
+    id: string,
+    row: number,
+    col: number,
+    patch: Partial<
+      Pick<
+        TableCellStyle,
+        "fontFamily" | "fontSize" | "bold" | "italic" | "underline"
+      >
+    >,
+  ): void {
+    const m = this.objects.get(id);
+    if (!m || m.get("type") !== "table") return;
+    const rows = m.get("rows") as number;
+    const cols = m.get("cols") as number;
+    if (row < 0 || row >= rows || col < 0 || col >= cols) return;
+    const idx = row * cols + col;
+    const cells = (m.get("cells") as string[]) ?? [];
+    const text = cells[idx] ?? "";
+    const existing = m.get("cellStyles") as
+      | (TableCellStyle | null)[]
+      | undefined;
+    const cur = existing?.[idx] ?? undefined;
+    const prevFont = cur?.fontFamily ?? (m.get("fontFamily") as FontFamilyId);
+    const prevSize = cur?.fontSize ?? (m.get("fontSize") as number);
+
+    let runs: TextRun[] | undefined = cur?.runs
+      ? cur.runs.map((r) => ({ ...r }))
+      : undefined;
+
+    const pinFont = patch.fontFamily !== undefined
+      && patch.fontFamily !== prevFont;
+    const pinSize = patch.fontSize !== undefined && patch.fontSize !== prevSize;
+    if (text.length > 0 && (pinFont || pinSize)) {
+      const source: TextRun[] = runs && runs.length > 0 ? runs : [{ text }];
+      runs = normalizeRuns(
+        source.map((r) => ({
+          ...r,
+          ...(pinFont && !r.fontFamily ? { fontFamily: prevFont } : {}),
+          ...(pinSize && !r.fontSize ? { fontSize: prevSize } : {}),
+        })),
+      );
+    }
+
+    const nextPatch: Partial<TableCellStyle> = {
+      ...(patch.fontFamily !== undefined ? { fontFamily: patch.fontFamily } : {}),
+      ...(patch.fontSize !== undefined ? { fontSize: patch.fontSize } : {}),
+      ...(patch.bold !== undefined ? { bold: patch.bold || undefined } : {}),
+      ...(patch.italic !== undefined
+        ? { italic: patch.italic || undefined }
+        : {}),
+      ...(patch.underline !== undefined
+        ? { underline: patch.underline || undefined }
+        : {}),
+      ...(pinFont || pinSize ? { runs } : {}),
+    };
+    this.setTableCellStyle(id, row, col, nextPatch);
+  }
+
+  /** Update per-cell style overrides (fill, alignment, font, size, colour) in one undo step. */
+  setTableCellStyle(
+    id: string,
+    row: number,
+    col: number,
+    patch: Partial<TableCellStyle>,
+  ): void {
+    const m = this.objects.get(id);
+    if (!m || m.get("type") !== "table") return;
+    const rows = m.get("rows") as number;
+    const cols = m.get("cols") as number;
+    if (row < 0 || row >= rows || col < 0 || col >= cols) return;
+    const idx = row * cols + col;
+    const existing = m.get("cellStyles") as
+      | (TableCellStyle | null)[]
+      | undefined;
+    const styles: (TableCellStyle | null)[] = existing
+      ? existing.slice()
+      : Array.from({ length: rows * cols }, () => null);
+    while (styles.length < rows * cols) styles.push(null);
+
+    const nextCell: TableCellStyle = { ...(styles[idx] ?? {}) };
+    for (const [k, v] of Object.entries(patch)) {
+      if (
+        (k === "backgroundColor"
+          && (v === undefined || v === "" || v === "transparent"))
+        || v === undefined
+      ) {
+        delete nextCell[k as keyof TableCellStyle];
+      } else {
+        (nextCell as Record<string, unknown>)[k] = v;
+      }
+    }
+    styles[idx] = Object.keys(nextCell).length > 0 ? nextCell : null;
+
+    this.transact(() => {
+      if (styles.some((s) => s !== null)) m.set("cellStyles", styles);
+      else m.delete("cellStyles");
+      m.set("updatedAt", Date.now());
+    });
+  }
+
+  /** Apply inline formatting (bold, italic, underline, font, size, colour) to a character range in a table cell. */
+  formatTableCellText(
+    id: string,
+    row: number,
+    col: number,
+    index: number,
+    length: number,
+    attrs: InlineRunAttrs,
+  ): void {
+    if (length <= 0) return;
+    const m = this.objects.get(id);
+    if (!m || m.get("type") !== "table") return;
+    const rows = m.get("rows") as number;
+    const cols = m.get("cols") as number;
+    if (row < 0 || row >= rows || col < 0 || col >= cols) return;
+    const idx = row * cols + col;
+    const cells = (m.get("cells") as string[]) ?? [];
+    const text = cells[idx] ?? "";
+    const existing = m.get("cellStyles") as
+      | (TableCellStyle | null)[]
+      | undefined;
+    const currentRuns = existing?.[idx]?.runs;
+    const nextRuns = formatRuns(currentRuns, text, index, length, attrs);
+    this.setTableCellStyle(id, row, col, { runs: nextRuns });
+  }
+
+  /** Step a table cell's active typing font size to the next/previous preset in one undo step. */
+  adjustTableCellFontSize(
+    id: string,
+    row: number,
+    col: number,
+    direction: 1 | -1,
+  ): void {
+    const m = this.objects.get(id);
+    if (!m || m.get("type") !== "table") return;
+    const rows = m.get("rows") as number;
+    const cols = m.get("cols") as number;
+    if (row < 0 || row >= rows || col < 0 || col >= cols) return;
+    const idx = row * cols + col;
+    const existing = m.get("cellStyles") as
+      | (TableCellStyle | null)[]
+      | undefined;
+    const currentSize = existing?.[idx]?.fontSize
+      ?? (m.get("fontSize") as number);
+    this.setTableCellTypingStyle(id, row, col, {
+      fontSize: nextFontSizeStep(currentSize, direction),
+    });
   }
 
   /** Apply structural or style updates to a table in one undo step. */
@@ -313,6 +548,7 @@ export class CanvasDocument {
         | "colWidths"
         | "rowHeights"
         | "cells"
+        | "cellStyles"
         | "headerRow"
         | "borderColor"
         | "color"
@@ -327,8 +563,14 @@ export class CanvasDocument {
     if (!m || m.get("type") !== "table") return;
     this.transact(() => {
       for (const [k, v] of Object.entries(patch)) {
-        if (v === undefined) m.delete(k);
-        else m.set(k, Array.isArray(v) ? v.slice() : v);
+        if (
+          v === undefined
+          || (k === "backgroundColor" && (v === "" || v === "transparent"))
+        ) {
+          m.delete(k);
+        } else {
+          m.set(k, Array.isArray(v) ? v.slice() : v);
+        }
       }
       m.set("updatedAt", Date.now());
     });
@@ -490,6 +732,19 @@ export class CanvasDocument {
           m.set("colWidths", o.colWidths.slice());
           m.set("rowHeights", o.rowHeights.slice());
           m.set("cells", o.cells.slice());
+          if (o.cellStyles) {
+            m.set(
+              "cellStyles",
+              o.cellStyles.map((s) =>
+                s
+                  ? {
+                    ...s,
+                    ...(s.runs ? { runs: s.runs.map((r) => ({ ...r })) } : {}),
+                  }
+                  : null
+              ),
+            );
+          }
           m.set("updatedAt", now);
         }
         this.objects.set(id, m);

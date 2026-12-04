@@ -3,6 +3,7 @@ import type { CanvasDocument } from "../document/crdt";
 import type { Viewport } from "../document/schema";
 import { useToolStore } from "../store/toolStore";
 import { canvasTheme } from "../theme/canvasTheme";
+import { TableToolbar } from "../ui/TableToolbar";
 import { TextToolbar } from "../ui/TextToolbar";
 import { CanvasInteractionController } from "./CanvasInteractionController";
 import { CanvasRenderer } from "./CanvasRenderer";
@@ -92,6 +93,8 @@ export function CanvasViewport({
         onSelectionChange: (id) => store.getState().setSelectedObjectId(id),
         onObjectSelectionChange: (sel) => store.getState().setSelection(sel),
         onEditingTextChange: (id) => store.getState().setEditingTextId(id),
+        onSelectedTableCellChange: (cell) =>
+          store.getState().setSelectedTableCell(cell),
         onEditingTableCellChange: (cell) =>
           store.getState().setEditingTableCell(cell),
         onCroppingImageChange: (id) => store.getState().setCroppingImageId(id),
@@ -117,6 +120,29 @@ export function CanvasViewport({
       addTableCol: () => controller.addSelectedTableCol(),
       removeTableCol: () => controller.removeSelectedTableCol(),
       toggleTableHeader: () => controller.toggleSelectedTableHeader(),
+      setTableBackground: (c) => controller.setSelectedTableBackground(c),
+      clearTableCellSelection: () => controller.setSelectedTableCell(null),
+      setTableCellBackground: (c) =>
+        controller.setSelectedTableCellBackground(c),
+      setTableCellAlign: (a) => controller.setSelectedTableCellAlign(a),
+      setTableCellFont: (f) => controller.setSelectedTableCellFont(f),
+      setTableCellFontSize: (n) => controller.setSelectedTableCellFontSize(n),
+      adjustTableCellFontSize: (d) =>
+        controller.adjustSelectedTableCellFontSize(d),
+      setTableCellColor: (c) => controller.setSelectedTableCellColor(c),
+      toggleTableCellTypingFormat: (fmt) =>
+        controller.toggleSelectedTableCellTypingFormat(fmt),
+      toggleTableTextFormat: (fmt) =>
+        controller.toggleSelectedTableTextFormat(fmt),
+      setTableTextSelectionFont: (f) =>
+        controller.setSelectedTableTextSelectionFont(f),
+      setTableTextSelectionFontSize: (n) =>
+        controller.setSelectedTableTextSelectionFontSize(n),
+      adjustTableTextSelectionFontSize: (d) =>
+        controller.adjustSelectedTableTextSelectionFontSize(d),
+      setTableTextSelectionColor: (c) =>
+        controller.setSelectedTableTextSelectionColor(c),
+      clearTableCellContent: () => controller.clearSelectedTableCellContent(),
       cropImage: () => controller.startCropOnSelection(),
       remove: () => controller.deleteSelection(),
       clear: () => controller.clearObjectSelection(),
@@ -145,6 +171,7 @@ export function CanvasViewport({
       store.getState().setSelectionCommands(null);
       store.getState().setSelection(null);
       store.getState().setEditingTextId(null);
+      store.getState().setSelectedTableCell(null);
       store.getState().setEditingTableCell(null);
       store.getState().setCroppingImageId(null);
       onReady(null);
@@ -211,6 +238,7 @@ export function CanvasViewport({
         />
       )}
       {handles && <TextToolbar doc={doc} renderer={handles.renderer} />}
+      {handles && <TableToolbar doc={doc} renderer={handles.renderer} />}
       {editingTableCell && handles && (
         <TableCellEditorOverlay
           key={`${editingTableCell.tableId}:${editingTableCell.row}:${editingTableCell.col}`}
@@ -225,7 +253,8 @@ export function CanvasViewport({
               r,
               c,
             )}
-          onFinish={() => handles.controller.endTableCellEdit()}
+          onFinish={(keepCellSelected) =>
+            handles.controller.endTableCellEdit(keepCellSelected)}
         />
       )}
     </div>

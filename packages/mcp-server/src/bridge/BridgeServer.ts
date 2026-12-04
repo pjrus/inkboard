@@ -27,8 +27,10 @@ interface ConnectedTab {
   lastSeenAt: number;
 }
 
+const MAX_WS_PAYLOAD_BYTES = 16 * 1024 * 1024;
+const MAX_WS_CONNECTIONS = 16;
+
 interface PendingRequest {
-  tabId: string;
   ws: WebSocket;
   resolve: (value: unknown) => void;
   reject: (err: Error) => void;
@@ -75,7 +77,10 @@ export class BridgeServer {
       res.end("Inkboard Local MCP Bridge (WebSocket only)");
     });
 
-    const wss = new WebSocketServer({ noServer: true });
+    const wss = new WebSocketServer({
+      noServer: true,
+      maxPayload: MAX_WS_PAYLOAD_BYTES,
+    });
 
     httpServer.on(
       "upgrade",
@@ -83,6 +88,13 @@ export class BridgeServer {
         if (!isAllowedLocalOrigin(req.headers.origin, this.allowedOrigins)) {
           socket.write(
             "HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n",
+          );
+          socket.destroy();
+          return;
+        }
+        if (wss.clients.size >= MAX_WS_CONNECTIONS) {
+          socket.write(
+            "HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n",
           );
           socket.destroy();
           return;
@@ -124,11 +136,6 @@ export class BridgeServer {
       this.tabs.clear();
       await new Promise<void>((resolve) => this.wss!.close(() => resolve()));
       this.wss = null;
-    } else {
-      for (const tab of this.tabs.values()) {
-        tab.ws.close(1001, "Server shutting down");
-      }
-      this.tabs.clear();
     }
     if (this.httpServer) {
       await new Promise<void>((resolve) =>
@@ -166,7 +173,6 @@ export class BridgeServer {
       }, timeoutMs);
 
       this.pending.set(requestId, {
-        tabId: tab.tabId,
         ws: tab.ws,
         resolve: resolve as (value: unknown) => void,
         reject,

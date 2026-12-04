@@ -64,6 +64,14 @@ export async function pasteClipboard(
     objects = objects.map((o) =>
       isImageLikeObject(o) ? { ...o, assetId: ids.get(o.assetId)! } : o
     );
+  } else if (assets.length > 0) {
+    // Re-store any image assets that were swept when the board was closed
+    // between copy and paste.
+    const existing = await getDB().assets.bulkGet(assets.map((a) => a.id));
+    const missing = assets.filter((_, i) => existing[i] === undefined);
+    if (missing.length > 0) {
+      await getDB().assets.bulkPut(missing);
+    }
   }
   const pasted = insert(objects);
   // Leave a newer copy alone if one was made while this paste was waiting.

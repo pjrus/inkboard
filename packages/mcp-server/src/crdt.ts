@@ -249,8 +249,13 @@ export class BoardDoc {
       if (filter.type && o.type !== filter.type) continue;
       if (region && !boundsOverlap(transformedBounds(o), region)) continue;
       if (needle) {
-        if (o.type !== "text") continue;
-        if (!o.text.toLowerCase().includes(needle)) continue;
+        if (o.type === "text") {
+          if (!o.text.toLowerCase().includes(needle)) continue;
+        } else if (o.type === "table") {
+          if (!o.cells.some((c) => c.toLowerCase().includes(needle))) continue;
+        } else {
+          continue;
+        }
       }
       if (o.type === "stroke") {
         out.push(summarizeStroke(o, Boolean(filter.includeStrokePoints)));

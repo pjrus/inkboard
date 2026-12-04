@@ -36,10 +36,13 @@ const PRIVATE_DYNAMIC_CACHE = {
   cacheScope: "private" as const,
 };
 
-function toResourceProtocolError(uri: URL, err: unknown): ProtocolError {
+function toResourceProtocolError(uri: URL, err: unknown): Error {
   if (err instanceof ProtocolError) return err;
   const message = err instanceof Error ? err.message : String(err);
-  return new ResourceNotFoundError(uri.href, message);
+  if (/not found|does not match|invalid .*boardId/i.test(message)) {
+    return new ResourceNotFoundError(uri.href, message);
+  }
+  return err instanceof Error ? err : new Error(message);
 }
 
 function jsonContent(data: unknown) {

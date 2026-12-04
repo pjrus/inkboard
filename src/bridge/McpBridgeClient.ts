@@ -60,6 +60,7 @@ export class McpBridgeClient {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempt = 0;
   private activeSession: BoardSession | null = null;
+  private boardWriteQueues = new Map<string, Promise<unknown>>();
 
   private listeners = new Set<BridgeStateListener>();
   private boardsChangedListeners = new Set<() => void>();
@@ -312,7 +313,10 @@ export class McpBridgeClient {
               id: rec.id,
               name: this.activeSession.board.name,
               createdAt: rec.createdAt,
-              updatedAt: rec.updatedAt,
+              updatedAt: Math.max(
+                rec.updatedAt,
+                this.activeSession.board.updatedAt,
+              ),
               isActive: true,
               background: this.activeSession.doc.getBackground(),
               objectCounts: this.activeSession.doc.getObjectCounts(),
@@ -413,34 +417,37 @@ export class McpBridgeClient {
           this.activeSession.doc.applyMcpUpdate(update);
           const updatedAt = Date.now();
           this.activeSession.board.updatedAt = updatedAt;
+          this.notifyBoardsChanged();
           return {
             updatedAt,
           } as BridgeMethodMap[M]["result"];
         }
 
-        const board = await boardRepository.get(boardId);
-        if (!board) throw new Error(`Board "${boardId}" not found.`);
-        const doc = new CanvasDocument();
-        const persistence = new DocumentPersistence(boardId, doc);
-        try {
-          await persistence.load();
-          persistence.start();
-          doc.applyMcpUpdate(update);
-          await persistence.flush();
-          const updatedAt = Date.now();
-          await getDB().boards.update(boardId, {
-            updatedAt,
-            background: doc.getBackground(),
-            objectCounts: doc.getObjectCounts(),
-          });
-          this.notifyBoardsChanged();
-          return {
-            updatedAt,
-          } as BridgeMethodMap[M]["result"];
-        } finally {
-          await persistence.destroy();
-          doc.destroy();
-        }
+        return await this.withBoardWriteLock(boardId, async () => {
+          const board = await boardRepository.get(boardId);
+          if (!board) throw new Error(`Board "${boardId}" not found.`);
+          const doc = new CanvasDocument();
+          const persistence = new DocumentPersistence(boardId, doc);
+          try {
+            await persistence.load({ compact: false });
+            persistence.start();
+            doc.applyMcpUpdate(update);
+            await persistence.flush();
+            const updatedAt = Date.now();
+            await getDB().boards.update(boardId, {
+              updatedAt,
+              background: doc.getBackground(),
+              objectCounts: doc.getObjectCounts(),
+            });
+            this.notifyBoardsChanged();
+            return {
+              updatedAt,
+            } as BridgeMethodMap[M]["result"];
+          } finally {
+            await persistence.destroy();
+            doc.destroy();
+          }
+        });
       }
 
       case "export_board_pdf": {
@@ -493,13 +500,28 @@ export class McpBridgeClient {
     const board = await boardRepository.get(boardId);
     if (!board) throw new Error(`Board "${boardId}" not found.`);
     const doc = new CanvasDocument();
-    await new DocumentPersistence(boardId, doc).load();
+    await new DocumentPersistence(boardId, doc).load({ compact: false });
     doc.ensureBackground();
     return {
       board,
       doc,
       dispose: () => doc.destroy(),
     };
+  }
+
+  private async withBoardWriteLock<T>(
+    boardId: string,
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    const prev = this.boardWriteQueues.get(boardId) ?? Promise.resolve();
+    const next = prev.catch(() => {}).then(fn);
+    const tracked = next.finally(() => {
+      if (this.boardWriteQueues.get(boardId) === tracked) {
+        this.boardWriteQueues.delete(boardId);
+      }
+    });
+    this.boardWriteQueues.set(boardId, tracked);
+    return next;
   }
 }
 
