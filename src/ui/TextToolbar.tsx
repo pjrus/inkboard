@@ -3,6 +3,7 @@ import { useToolStore } from "../store/toolStore";
 import { ColourPicker } from "./ColourPicker";
 import { FontSelector } from "./FontSelector";
 import { FontSizeSelector } from "./FontSizeSelector";
+import { BulletListIcon } from "./icons";
 import { TextAlignmentControls } from "./TextAlignmentControls";
 import { TextBackgroundPicker } from "./TextBackgroundPicker";
 
@@ -17,6 +18,10 @@ export function TextToolbar() {
   const open = useToolStore((s) => s.textToolbarOpen);
   const setOpen = useToolStore((s) => s.setTextToolbarOpen);
   const selection = useToolStore((s) => s.selection);
+  const commands = useToolStore((s) => s.selectionCommands);
+  const editingTextId = useToolStore((s) => s.editingTextId);
+  const bulletMode = useToolStore((s) => s.textBulletMode);
+  const setBulletMode = useToolStore((s) => s.setTextBulletMode);
   const cropping = useToolStore((s) => s.croppingImageId);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -60,6 +65,29 @@ export function TextToolbar() {
       <TextBackgroundPicker />
       <span className="tb-sep" />
       <TextAlignmentControls />
+      <span className="tb-sep" />
+      <button
+        type="button"
+        className={"tb-btn"
+          + (!editingTextId && !isPureTextSelection && bulletMode
+            ? " active"
+            : "")}
+        aria-pressed={!editingTextId && !isPureTextSelection
+          ? bulletMode
+          : undefined}
+        aria-label="Bulleted list"
+        title="Bulleted list (or type - and space)"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => {
+          if (editingTextId || isPureTextSelection) {
+            commands?.toggleBulletList();
+          } else {
+            setBulletMode(!bulletMode);
+          }
+        }}
+      >
+        <BulletListIcon />
+      </button>
     </div>
   );
 }

@@ -21,6 +21,7 @@ import {
 import { DEFAULT_TEXT_WIDTH } from "../document/schema";
 import type { CanvasSelection } from "../store/toolStore";
 import { lineHeightFor } from "../text/textLayout";
+import { BULLET_PREFIX, toggleBulletList } from "../text/textLists";
 import type { CanvasRenderer } from "./CanvasRenderer";
 import {
   pan,
@@ -144,6 +145,7 @@ export interface TextStyle {
   color: string;
   textAlign: TextAlign;
   backgroundColor?: string;
+  bulletList?: boolean;
 }
 
 export interface ControllerHost {
@@ -341,6 +343,32 @@ export class CanvasInteractionController {
   }
 
   /**
+   * Toggle bullet-point prefixes on the actively edited text box (preserving
+   * caret/selection) or on all selected text boxes in one undoable step.
+   */
+  toggleSelectionBulletList() {
+    if (this.editingTextId) {
+      window.dispatchEvent(new CustomEvent("inkboard:toggle-bullet"));
+      return;
+    }
+    const ids = this.selectedIdsOfType("text");
+    if (ids.length === 0) return;
+    this.doc.transact(() => {
+      for (const id of ids) {
+        const ytext = this.doc.getTextHandle(id);
+        if (!ytext) continue;
+        const prev = ytext.toString();
+        const next = toggleBulletList(prev).text;
+        if (next === prev) continue;
+        ytext.delete(0, prev.length);
+        ytext.insert(0, next);
+        const m = this.doc.objects.get(id);
+        if (m) m.set("updatedAt", Date.now());
+      }
+    });
+  }
+
+  /**
    * Rotate the whole selection about its shared centre, as one undo step.
    * Used by the contextual toolbar's quarter-turn buttons; the drag handle
    * commits through the same document command.
@@ -475,7 +503,7 @@ export class CanvasInteractionController {
         x: wp.x,
         y,
         width: DEFAULT_TEXT_WIDTH,
-        text: "",
+        text: style.bulletList ? BULLET_PREFIX : "",
         fontFamily: style.fontFamily,
         fontSize: style.fontSize,
         color: style.color,
@@ -510,7 +538,11 @@ export class CanvasInteractionController {
     this.editingTextId = null;
     this.renderer.editingTextId = null;
     const obj = this.doc.get(id);
-    if (removeIfEmpty && obj?.type === "text" && obj.text.trim() === "") {
+    if (
+      removeIfEmpty
+      && obj?.type === "text"
+      && (obj.text.trim() === "" || obj.text.trim() === BULLET_PREFIX.trim())
+    ) {
       this.doc.removeObjects([id], true);
       this.selectedIds.delete(id);
       this.publishSelection();

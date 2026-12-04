@@ -160,6 +160,14 @@ export const AlignRightIcon = () => (
     <path d="M4 6h16M10 11h10M7 16h13M12 21h8" />
   </svg>
 );
+export const BulletListIcon = () => (
+  <svg {...base} width={16} height={16} aria-hidden="true">
+    <circle cx="4.5" cy="7" r="1.2" fill="currentColor" stroke="none" />
+    <circle cx="4.5" cy="12" r="1.2" fill="currentColor" stroke="none" />
+    <circle cx="4.5" cy="17" r="1.2" fill="currentColor" stroke="none" />
+    <path d="M9 7h11M9 12h11M9 17h11" />
+  </svg>
+);
 export const MenuIcon = () => (
   <svg {...base} aria-hidden="true">
     <circle cx="12" cy="5" r="1.4" fill="currentColor" stroke="none" />
