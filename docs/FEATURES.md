@@ -57,9 +57,9 @@ codebase.
 
 ## 4. Selection, Lasso & Transforms
 
-- **Lasso (`L`) & Click Selection**: Select strokes, text boxes, images/PDF
-  pages, and tables with optional type filters (`ink`, `text`, `images`).
-  `Shift`-lasso adds to the selection.
+- **Lasso (`L`) & Click Selection**: Select strokes, text boxes, tables, and
+  images/PDF pages with independent type filters (`ink`, `text`, `tables`,
+  `images`). `Shift`-lasso adds to the selection.
 - **Group Operations**: Move, rotate (with handle and `Shift` 15° snap),
   recolour, adjust stroke thickness (`[` / `]`), copy/paste/duplicate
   (`Ctrl/Cmd+C/V/D`), and delete as a single undoable CRDT transaction.

@@ -122,6 +122,7 @@ export function clampCols(cols: number): number {
   return Math.min(MAX_TABLE_COLS, Math.max(MIN_TABLE_COLS, Math.round(cols)));
 }
 
+/** Build a new table payload with clamped dimensions and empty row-major cells. */
 export function createTableData(opts: {
   x: number;
   y: number;

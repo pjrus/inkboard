@@ -301,17 +301,21 @@ export class CanvasInteractionController {
     this.doc.adjustStrokeWidths(this.selectedIdsOfType("stroke"), direction);
   }
 
-  /** Colour applies to the whole selection: strokes, text and tables. */
+  /** Colour applies to the whole selection in one undo step: strokes, text and tables. */
   setSelectionColor(color: string) {
     const ids = this.getSelectedIds();
-    const tableIds = this.selectedIdsOfType("table");
-    const nonTableIds = ids.filter((id) => !tableIds.includes(id));
-    if (nonTableIds.length > 0) {
-      this.doc.updateObjects(nonTableIds, { color });
-    }
-    if (tableIds.length > 0) {
-      this.doc.updateObjects(tableIds, { color, borderColor: color });
-    }
+    if (ids.length === 0) return;
+    this.doc.transact(() => {
+      for (const id of ids) {
+        const m = this.doc.objects.get(id);
+        if (!m) continue;
+        m.set("color", color);
+        if (m.get("type") === "table") {
+          m.set("borderColor", color);
+          m.set("updatedAt", Date.now());
+        }
+      }
+    });
   }
 
   setSelectionFont(fontFamily: FontFamilyId) {

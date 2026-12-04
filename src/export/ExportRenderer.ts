@@ -230,6 +230,10 @@ function drawStroke(page: PDFPage, stroke: StrokeObject, g: PageGeometry) {
   });
 }
 
+/**
+ * Export a table as vector grid lines, optional fills, and embedded searchable
+ * cell text, preserving rotation to match the canvas renderer.
+ */
 async function drawTable(
   page: PDFPage,
   table: TableObject,
