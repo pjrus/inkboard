@@ -25,6 +25,7 @@ import { McpBridgeDialog } from "../ui/McpBridgeDialog";
 import { PageSelectionBar } from "../ui/PageSelectionBar";
 import { SelectionBar } from "../ui/SelectionBar";
 import { StatusChip } from "../ui/StatusChip";
+import { TextToolbar } from "../ui/TextToolbar";
 import { Toolbar } from "../ui/Toolbar";
 import { ZoomControls } from "../ui/ZoomControls";
 import { boardRepository } from "./BoardRepository";
@@ -748,6 +749,7 @@ export function BoardView({ boardId, onBack }: Props) {
           onZoomOut={() => handlesRef.current?.controller.zoomAtCenter(1 / 1.2)}
           onResetZoom={resetZoom}
         />
+        <TextToolbar />
         <SelectionBar />
         {croppingImage?.type === "image" && (
           <CropBar

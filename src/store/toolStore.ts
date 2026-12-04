@@ -111,6 +111,9 @@ interface ToolState extends ToolPreferences {
   /** Id of the text box with the inline editor open, if any. */
   editingTextId: string | null;
   setEditingTextId: (id: string | null) => void;
+  /** Whether the secondary Text formatting toolbar below the main toolbar is visible. */
+  textToolbarOpen: boolean;
+  setTextToolbarOpen: (open: boolean) => void;
   /** Active table cell editor target, if any. */
   editingTableCell: { tableId: string; row: number; col: number; } | null;
   setEditingTableCell: (
@@ -217,6 +220,8 @@ export const useToolStore = create<ToolState>((set, get) => ({
   setSelectionCommands: (selectionCommands) => set({ selectionCommands }),
   editingTextId: null,
   setEditingTextId: (editingTextId) => set({ editingTextId }),
+  textToolbarOpen: false,
+  setTextToolbarOpen: (textToolbarOpen) => set({ textToolbarOpen }),
   editingTableCell: null,
   setEditingTableCell: (editingTableCell) => set({ editingTableCell }),
   croppingImageId: null,
@@ -238,6 +243,7 @@ export const useToolStore = create<ToolState>((set, get) => ({
     const patch: Partial<ToolState> = {
       tool,
       selectedObjectId: tool === "pan" ? s.selectedObjectId : null,
+      textToolbarOpen: tool === "text",
     };
     if (tool === "highlighter") {
       const idx = s.highlighterThicknessIndex ?? 1;
@@ -263,6 +269,7 @@ export const useToolStore = create<ToolState>((set, get) => ({
     set({
       canvasMode,
       selection: canvasMode === "view" ? null : get().selection,
+      textToolbarOpen: canvasMode === "view" ? false : get().textToolbarOpen,
     });
   },
   /**

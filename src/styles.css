@@ -2145,3 +2145,19 @@ button {
   align-items: center;
   gap: 6px;
 }
+
+/* ---- secondary text formatting toolbar -------------------------------- */
+.text-toolbar {
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  pointer-events: auto;
+}

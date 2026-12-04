@@ -4,23 +4,38 @@ import { PALETTE, useToolStore } from "../store/toolStore";
 import { ChevronIcon } from "./icons";
 import { Popover } from "./Popover";
 
-/** Colour picker for the currently selected strokes or text boxes. */
-export function ColourPicker() {
+interface Props {
+  /** "text" targets the text tool (or selected text); "selection" targets the current selection. */
+  mode?: "selection" | "text";
+}
+
+/** Colour picker for the currently selected objects or the active text tool. */
+export function ColourPicker({ mode = "selection" }: Props) {
   const penColor = useToolStore((s) => s.penColor ?? s.color);
+  const textColor = useToolStore((s) => s.textColor);
+  const setTextColor = useToolStore((s) => s.setTextColor);
   const selection = useToolStore((s) => s.selection);
   const commands = useToolStore((s) => s.selectionCommands);
   const [open, setOpen] = useState(false);
 
-  const summary = selection ? summarise(selection.colors) : null;
+  const editingSelection = mode === "text"
+    ? !!selection && selection.textIds.length > 0
+    : !!selection;
+  const summary = editingSelection && selection
+    ? summarise(selection.colors)
+    : null;
   const mixed = summary?.mixed ?? false;
-  const color = summary?.value ?? penColor;
+  const color = summary?.value ?? (mode === "text" ? textColor : penColor);
   const setColor = (c: string) => {
-    commands?.setColor(c);
+    if (editingSelection && commands) commands.setColor(c);
+    if (mode === "text") setTextColor(c);
   };
   const current = PALETTE.find(
     (p) => p.value.toLowerCase() === color.toLowerCase(),
   );
-  const label = "Selection colour";
+  const label = mode === "text"
+    ? (editingSelection ? "Text colour" : "Default text colour")
+    : "Selection colour";
 
   return (
     <div className="tb-anchor">

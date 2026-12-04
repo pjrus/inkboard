@@ -32,7 +32,6 @@ import { HighlighterPopover } from "./tool-popovers/HighlighterPopover";
 import { LassoPopover } from "./tool-popovers/LassoPopover";
 import { PencilPopover } from "./tool-popovers/PencilPopover";
 import { PenPopover } from "./tool-popovers/PenPopover";
-import { TextPopover } from "./tool-popovers/TextPopover";
 
 interface Props {
   onInsertPDF: (file: File) => void;
@@ -83,6 +82,8 @@ export function Toolbar({
 }: Props) {
   const tool = useToolStore((s) => s.tool);
   const setTool = useToolStore((s) => s.setTool);
+  const textToolbarOpen = useToolStore((s) => s.textToolbarOpen);
+  const setTextToolbarOpen = useToolStore((s) => s.setTextToolbarOpen);
   const canvasMode = useToolStore((s) => s.canvasMode);
   const canUndo = useToolStore((s) => s.canUndo);
   const canRedo = useToolStore((s) => s.canRedo);
@@ -135,6 +136,16 @@ export function Toolbar({
 
   const handleToolClick = (targetTool: Tool) => {
     const active = isToolActive(targetTool);
+    if (targetTool === "text") {
+      setOpenPopover(null);
+      setTablePopoverOpen(false);
+      if (!active) {
+        setTool("text");
+      } else {
+        setTextToolbarOpen(!textToolbarOpen);
+      }
+      return;
+    }
     if (!active) {
       setTool(targetTool);
       setOpenPopover(null);
@@ -158,8 +169,6 @@ export function Toolbar({
         return <EraserPopover onClose={close} />;
       case "lasso":
         return <LassoPopover onClose={close} />;
-      case "text":
-        return <TextPopover onClose={close} />;
       case "pan":
         return (
           <HandPopover
@@ -183,7 +192,12 @@ export function Toolbar({
       <div className="tb-group" role="radiogroup" aria-label="Tool">
         {TOOLS.map((t) => {
           const active = isToolActive(t.tool);
-          const isPopoverOpen = openPopover === t.tool;
+          const isPopoverOpen = t.tool === "text"
+            ? false
+            : openPopover === t.tool;
+          const isChevronOpen = t.tool === "text"
+            ? textToolbarOpen
+            : isPopoverOpen;
           const displayColor = t.tool === "highlighter"
             ? highlighterColor
             : t.tool === "pencil"
@@ -206,13 +220,21 @@ export function Toolbar({
                 type="button"
                 role="radio"
                 aria-checked={active}
-                aria-haspopup="dialog"
-                aria-expanded={isPopoverOpen}
+                aria-haspopup={t.tool === "text" ? undefined : "dialog"}
+                aria-expanded={isChevronOpen}
                 aria-label={`${activeLabel} (${t.key})${
-                  active ? " - click to open options" : ""
+                  active
+                    ? (t.tool === "text"
+                      ? " - click to toggle text toolbar"
+                      : " - click to open options")
+                    : ""
                 }`}
                 title={`${activeLabel} (${t.key})${
-                  active ? " · Click for options" : ""
+                  active
+                    ? (t.tool === "text"
+                      ? " · Click to toggle text toolbar"
+                      : " · Click for options")
+                    : ""
                 }`}
                 className={"tb-tool-btn" + (active ? " active" : "")}
                 onClick={() => handleToolClick(t.tool)}
@@ -221,13 +243,17 @@ export function Toolbar({
                 {active && (
                   <span
                     className={"tb-tool-chevron"
-                      + (isPopoverOpen ? " open" : "")}
+                      + (isChevronOpen ? " open" : "")}
                     aria-hidden="true"
                     onClick={(e) => {
                       e.stopPropagation();
-                      setOpenPopover((
-                        prev,
-                      ) => (prev === t.tool ? null : t.tool));
+                      if (t.tool === "text") {
+                        setTextToolbarOpen(!textToolbarOpen);
+                      } else {
+                        setOpenPopover((
+                          prev,
+                        ) => (prev === t.tool ? null : t.tool));
+                      }
                     }}
                   >
                     <ChevronIcon />
