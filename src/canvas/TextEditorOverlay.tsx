@@ -11,6 +11,7 @@ import {
   handleBulletInput,
   handleListBackspace,
   handleListEnter,
+  handleListTab,
   toggleBulletList,
   toggleNumberedList,
 } from "../text/textLists";
@@ -210,6 +211,22 @@ export function TextEditorOverlay({
           const area = areaRef.current;
           const ytext = doc.getTextHandle(objectId);
           if (!area || !ytext) return;
+          if (e.key === "Tab") {
+            const next = handleListTab(
+              area.value,
+              area.selectionStart,
+              area.selectionEnd,
+              e.shiftKey,
+            );
+            if (next) {
+              e.preventDefault();
+              area.value = next.text;
+              spliceText(doc, objectId, ytext, next.text);
+              area.setSelectionRange(next.selectionStart, next.selectionEnd);
+              force((n) => n + 1);
+            }
+            return;
+          }
           if (
             e.key === "Enter"
             && !e.shiftKey

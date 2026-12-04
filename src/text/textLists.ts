@@ -1,30 +1,58 @@
 /**
- * Pure bullet-point and numbered list helpers for text boxes.
+ * Pure bullet-point and numbered list helpers (including nested lists) for
+ * text boxes.
  *
- * List items are stored as plain text lines prefixed with "• " (bullets) or
- * "1. ", "2. ", ... (numbered) inside Y.Text, so collaborative editing,
- * undo/redo, clipboard copy/paste, and PDF export all work without extra CRDT
- * schema fields.
+ * List items are stored as plain text lines with 2-space indentation per level
+ * followed by "• " (bullets) or "1. ", "2. ", ... (numbered) inside Y.Text, so
+ * collaborative editing, undo/redo, clipboard copy/paste, and PDF export all
+ * work without extra CRDT schema fields.
  */
 
 export const BULLET_PREFIX = "• ";
+export const INDENT_UNIT = "  ";
+export const MAX_LIST_DEPTH = 4;
 export const NUMBERED_PREFIX_RE = /^(\d+)\.\s/;
+const LIST_LINE_RE = /^( *)(• |\d+\.\s)/;
 
-/** True when a single paragraph/line starts with a bullet prefix. */
+export interface ParsedListLine {
+  indent: string;
+  depth: number;
+  kind: "bullet" | "numbered";
+  marker: string;
+  fullPrefix: string;
+  rest: string;
+}
+
+/** Parse a list line's leading indentation, depth, kind, marker, and body text. */
+export function parseListLine(line: string): ParsedListLine | null {
+  const m = line.match(LIST_LINE_RE);
+  if (!m) return null;
+  const indent = m[1];
+  const marker = m[2];
+  const fullPrefix = indent + marker;
+  return {
+    indent,
+    depth: Math.floor(indent.length / INDENT_UNIT.length),
+    kind: marker === BULLET_PREFIX ? "bullet" : "numbered",
+    marker,
+    fullPrefix,
+    rest: line.slice(fullPrefix.length),
+  };
+}
+
+/** True when a single paragraph/line is a bullet item (at any nesting depth). */
 export function isBulletLine(line: string): boolean {
-  return line.startsWith(BULLET_PREFIX);
+  return parseListLine(line)?.kind === "bullet";
 }
 
-/** True when a single paragraph/line starts with a numbered prefix (`1. `, `2. `, ...). */
+/** True when a single paragraph/line is a numbered item (at any nesting depth). */
 export function isNumberedLine(line: string): boolean {
-  return NUMBERED_PREFIX_RE.test(line);
+  return parseListLine(line)?.kind === "numbered";
 }
 
-/** Return the list prefix (`"• "` or `"1. "`) of a line, or null if plain text. */
+/** Return the full list prefix including leading indentation, or null if plain text. */
 export function listPrefix(line: string): string | null {
-  if (line.startsWith(BULLET_PREFIX)) return BULLET_PREFIX;
-  const m = line.match(NUMBERED_PREFIX_RE);
-  return m ? m[0] : null;
+  return parseListLine(line)?.fullPrefix ?? null;
 }
 
 /** True when every non-empty line in `text` is a bullet item. */
@@ -40,40 +68,73 @@ export function isAllNumbered(text: string): boolean {
 }
 
 /**
- * Renumber every contiguous block of numbered lines sequentially (`1. `, `2. `, ...)
- * while keeping `cursor` aligned with the same character.
+ * Renumber every contiguous block of numbered lines sequentially per nesting
+ * depth (`1. `, `2. `, ...; nested `  1. `, `  2. `, ...) while keeping
+ * `[selectionStart, selectionEnd]` aligned with the same characters.
  */
-export function renumberLists(
+export function renumberListsRange(
   text: string,
-  cursor = 0,
-): { text: string; cursor: number; } {
+  selectionStart = 0,
+  selectionEnd = selectionStart,
+): { text: string; selectionStart: number; selectionEnd: number; } {
   const lines = text.split("\n");
-  let nextCursor = cursor;
+  let nextStart = selectionStart;
+  let nextEnd = selectionEnd;
   let offset = 0;
-  let seq = 0;
+  const counters = new Map<number, number>();
   const out = lines.slice();
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const m = line.match(NUMBERED_PREFIX_RE);
-    if (m) {
-      seq++;
+    const parsed = parseListLine(line);
+    if (!parsed) {
+      counters.clear();
+      offset += line.length + 1;
+      continue;
+    }
+
+    // Any shallower item resets deeper counters.
+    for (const d of Array.from(counters.keys())) {
+      if (d > parsed.depth) counters.delete(d);
+    }
+
+    if (parsed.kind === "numbered") {
+      const seq = (counters.get(parsed.depth) ?? 0) + 1;
+      counters.set(parsed.depth, seq);
       const expected = `${seq}. `;
-      const oldPrefix = m[0];
-      if (oldPrefix !== expected) {
-        out[i] = expected + line.slice(oldPrefix.length);
-        const delta = expected.length - oldPrefix.length;
-        if (cursor > offset) {
-          nextCursor = Math.max(offset, nextCursor + delta);
+      if (parsed.marker !== expected) {
+        out[i] = parsed.indent + expected + parsed.rest;
+        const delta = expected.length - parsed.marker.length;
+        const markerPos = offset + parsed.indent.length;
+        if (selectionStart > markerPos) {
+          nextStart = Math.max(markerPos, nextStart + delta);
+        }
+        if (selectionEnd > markerPos) {
+          nextEnd = Math.max(markerPos, nextEnd + delta);
         }
       }
     } else {
-      seq = 0;
+      // A bullet item at this depth breaks a numbered run at the same depth.
+      counters.delete(parsed.depth);
     }
+
     offset += line.length + 1;
   }
 
-  return { text: out.join("\n"), cursor: nextCursor };
+  return {
+    text: out.join("\n"),
+    selectionStart: nextStart,
+    selectionEnd: nextEnd,
+  };
+}
+
+/** Renumber all numbered lists while keeping a single `cursor` aligned. */
+export function renumberLists(
+  text: string,
+  cursor = 0,
+): { text: string; cursor: number; } {
+  const res = renumberListsRange(text, cursor, cursor);
+  return { text: res.text, cursor: res.selectionStart };
 }
 
 function lineRange(
@@ -112,7 +173,8 @@ function lineRange(
 
 /**
  * Toggle bullet prefixes on all lines touched by `[selectionStart, selectionEnd]`
- * (or every line when no range is given). Converts numbered prefixes cleanly.
+ * (or every line when no range is given). Preserves nesting indentation and
+ * converts numbered prefixes cleanly.
  */
 export function toggleBulletList(
   text: string,
@@ -137,10 +199,12 @@ export function toggleBulletList(
 
   for (let i = firstIdx; i <= lastIdx; i++) {
     const ls = lineStarts[i];
-    const existing = listPrefix(out[i]);
-    const replacement = removing ? "" : BULLET_PREFIX;
-    const oldLen = existing ? existing.length : 0;
-    if (existing === replacement) continue;
+    const parsed = parseListLine(out[i]);
+    const replacement = removing
+      ? ""
+      : `${parsed?.indent ?? ""}${BULLET_PREFIX}`;
+    const oldLen = parsed ? parsed.fullPrefix.length : 0;
+    if ((parsed?.fullPrefix ?? "") === replacement) continue;
     out[i] = replacement + out[i].slice(oldLen);
     const delta = replacement.length - oldLen;
     if (i === firstIdx) {
@@ -153,17 +217,13 @@ export function toggleBulletList(
     }
   }
 
-  return {
-    text: out.join("\n"),
-    selectionStart: nextStart,
-    selectionEnd: nextEnd,
-  };
+  return renumberListsRange(out.join("\n"), nextStart, nextEnd);
 }
 
 /**
  * Toggle numbered prefixes (`1. `, `2. `, ...) on all lines touched by
  * `[selectionStart, selectionEnd]` (or every line when no range is given).
- * Converts bullet prefixes cleanly.
+ * Preserves nesting indentation and converts bullet prefixes cleanly.
  */
 export function toggleNumberedList(
   text: string,
@@ -186,13 +246,12 @@ export function toggleNumberedList(
   let nextEnd = end;
   const out = lines.slice();
 
-  let seq = 1;
   for (let i = firstIdx; i <= lastIdx; i++) {
     const ls = lineStarts[i];
-    const existing = listPrefix(out[i]);
-    const replacement = removing ? "" : `${seq++}. `;
-    const oldLen = existing ? existing.length : 0;
-    if (existing === replacement) continue;
+    const parsed = parseListLine(out[i]);
+    const replacement = removing ? "" : `${parsed?.indent ?? ""}1. `;
+    const oldLen = parsed ? parsed.fullPrefix.length : 0;
+    if ((parsed?.fullPrefix ?? "") === replacement) continue;
     out[i] = replacement + out[i].slice(oldLen);
     const delta = replacement.length - oldLen;
     if (i === firstIdx) {
@@ -205,36 +264,91 @@ export function toggleNumberedList(
     }
   }
 
-  return {
-    text: out.join("\n"),
-    selectionStart: nextStart,
-    selectionEnd: nextEnd,
-  };
+  return renumberListsRange(out.join("\n"), nextStart, nextEnd);
 }
 
 /**
- * Convert a markdown-style `- ` or `* ` typed at the start of a line into `• `.
- * Returns null if the cursor is not right after such a prefix.
+ * Indent (`Tab`) or outdent (`Shift+Tab`) list lines in `[selectionStart, selectionEnd]`.
+ * Returns null if none of the touched lines is a list item so Tab behaves normally
+ * outside lists.
+ */
+export function handleListTab(
+  text: string,
+  selectionStart: number,
+  selectionEnd: number,
+  shiftKey: boolean,
+): { text: string; selectionStart: number; selectionEnd: number; } | null {
+  const { lines, lineStarts, firstIdx, lastIdx, start, end } = lineRange(
+    text,
+    selectionStart,
+    selectionEnd,
+  );
+
+  const hasListLine = lines
+    .slice(firstIdx, lastIdx + 1)
+    .some((l) => parseListLine(l) !== null);
+  if (!hasListLine) return null;
+
+  let nextStart = start;
+  let nextEnd = end;
+  const out = lines.slice();
+
+  for (let i = firstIdx; i <= lastIdx; i++) {
+    const parsed = parseListLine(out[i]);
+    if (!parsed) continue;
+    const ls = lineStarts[i];
+    let delta = 0;
+    if (shiftKey) {
+      if (parsed.indent.length > 0) {
+        const remove = Math.min(INDENT_UNIT.length, parsed.indent.length);
+        out[i] = out[i].slice(remove);
+        delta = -remove;
+      }
+    } else if (parsed.depth < MAX_LIST_DEPTH) {
+      out[i] = INDENT_UNIT + out[i];
+      delta = INDENT_UNIT.length;
+    }
+    if (delta !== 0) {
+      if (i === firstIdx) {
+        nextStart = Math.max(ls, nextStart + delta);
+      } else if (ls < nextStart) {
+        nextStart += delta;
+      }
+      if (ls <= end) {
+        nextEnd = Math.max(ls, nextEnd + delta);
+      }
+    }
+  }
+
+  return renumberListsRange(out.join("\n"), nextStart, nextEnd);
+}
+
+/**
+ * Convert a markdown-style `- ` or `* ` typed at the start of a line (with
+ * optional leading spaces) into `• `.
  */
 export function handleBulletInput(
   text: string,
   cursor: number,
 ): { text: string; cursor: number; } | null {
   const lineStart = text.lastIndexOf("\n", cursor - 1) + 1;
-  if (cursor - lineStart !== 2) return null;
-  const prefix = text.slice(lineStart, cursor);
-  if (prefix !== "- " && prefix !== "* ") return null;
+  const beforeCursor = text.slice(lineStart, cursor);
+  const m = beforeCursor.match(/^( *)(- |\* )$/);
+  if (!m) return null;
+  const indent = m[1];
+  const replacement = indent + BULLET_PREFIX;
   return {
-    text: text.slice(0, lineStart) + BULLET_PREFIX + text.slice(cursor),
-    cursor: lineStart + BULLET_PREFIX.length,
+    text: text.slice(0, lineStart) + replacement + text.slice(cursor),
+    cursor: lineStart + replacement.length,
   };
 }
 
 /**
  * Handle pressing Enter on a bullet or numbered list line:
- * - On an empty list item (`• ` or `N. `), strip the prefix to exit the list.
- * - Otherwise, insert a newline with the next prefix (and renumber subsequent
- *   numbered items when inserting in the middle of a list).
+ * - On an empty nested item (`  • ` or `  1. `), outdent by one level.
+ * - On an empty top-level item (`• ` or `1. `), strip the prefix to exit.
+ * - Otherwise, insert a newline at the same depth with the next prefix (and
+ *   renumber subsequent numbered items).
  */
 export function handleListEnter(
   text: string,
@@ -244,55 +358,62 @@ export function handleListEnter(
   const nextNl = text.indexOf("\n", cursor);
   const lineEnd = nextNl === -1 ? text.length : nextNl;
   const line = text.slice(lineStart, lineEnd);
+  const parsed = parseListLine(line);
+  if (!parsed) return null;
 
-  if (isBulletLine(line)) {
-    if (line === BULLET_PREFIX && cursor === lineEnd) {
-      return {
-        text: text.slice(0, lineStart) + text.slice(lineEnd),
-        cursor: lineStart,
-      };
+  // Pressing Enter on an empty list item outdents one level, or exits at depth 0.
+  if (parsed.rest === "" && cursor === lineEnd) {
+    if (parsed.depth > 0) {
+      const nextIndent = parsed.indent.slice(INDENT_UNIT.length);
+      const nextLine = nextIndent + parsed.marker;
+      const updated = text.slice(0, lineStart) + nextLine + text.slice(lineEnd);
+      return renumberLists(updated, lineStart + nextLine.length);
     }
-    const insert = "\n" + BULLET_PREFIX;
+    const stripped = text.slice(0, lineStart) + text.slice(lineEnd);
+    return renumberLists(stripped, lineStart);
+  }
+
+  if (parsed.kind === "bullet") {
+    const insert = `\n${parsed.indent}${BULLET_PREFIX}`;
     return {
       text: text.slice(0, cursor) + insert + text.slice(cursor),
       cursor: cursor + insert.length,
     };
   }
 
-  const m = line.match(NUMBERED_PREFIX_RE);
-  if (m) {
-    const prefix = m[0];
-    const num = parseInt(m[1], 10);
-    if (line === prefix && cursor === lineEnd) {
-      const stripped = text.slice(0, lineStart) + text.slice(lineEnd);
-      return renumberLists(stripped, lineStart);
-    }
-    const insert = `\n${num + 1}. `;
-    const nextText = text.slice(0, cursor) + insert + text.slice(cursor);
-    return renumberLists(nextText, cursor + insert.length);
-  }
-
-  return null;
+  const num = parseInt(parsed.marker, 10);
+  const insert = `\n${parsed.indent}${num + 1}. `;
+  const nextText = text.slice(0, cursor) + insert + text.slice(cursor);
+  return renumberLists(nextText, cursor + insert.length);
 }
 
 /** Backwards-compatible alias for bullet Enter handling. */
 export const handleBulletEnter = handleListEnter;
 
 /**
- * Handle pressing Backspace immediately after a bullet (`• `) or numbered
- * (`N. `) prefix: removes the entire prefix in one step and renumbers any
- * following items.
+ * Handle pressing Backspace immediately after a list prefix:
+ * - At depth > 0, outdent one level.
+ * - At depth 0, remove the entire prefix in one step and renumber following items.
  */
 export function handleListBackspace(
   text: string,
   cursor: number,
 ): { text: string; cursor: number; } | null {
   const lineStart = text.lastIndexOf("\n", cursor - 1) + 1;
-  const rest = text.slice(lineStart);
-  const prefix = listPrefix(rest);
-  if (!prefix || cursor !== lineStart + prefix.length) return null;
+  const nextNl = text.indexOf("\n", cursor);
+  const lineEnd = nextNl === -1 ? text.length : nextNl;
+  const line = text.slice(lineStart, lineEnd);
+  const parsed = parseListLine(line);
+  if (!parsed || cursor !== lineStart + parsed.fullPrefix.length) return null;
+
+  if (parsed.depth > 0) {
+    const remove = Math.min(INDENT_UNIT.length, parsed.indent.length);
+    const updated = text.slice(0, lineStart) + text.slice(lineStart + remove);
+    return renumberLists(updated, cursor - remove);
+  }
+
   const stripped = text.slice(0, lineStart) + text.slice(cursor);
-  return isNumberedLine(rest)
+  return parsed.kind === "numbered"
     ? renumberLists(stripped, lineStart)
     : { text: stripped, cursor: lineStart };
 }

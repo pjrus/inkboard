@@ -7,10 +7,12 @@ import {
   handleBulletInput,
   handleListBackspace,
   handleListEnter,
+  handleListTab,
   isAllBulleted,
   isAllNumbered,
   isBulletLine,
   isNumberedLine,
+  parseListLine,
   renumberLists,
   toggleBulletList,
   toggleNumberedList,
@@ -143,5 +145,80 @@ describe("numbered list helpers", () => {
     expect(layout.lines.length).toBeGreaterThan(1);
     expect(layout.lines[0].x).toBe(0);
     expect(layout.lines[1].x).toBe(measure("1. "));
+  });
+});
+
+describe("nested lists with Tab and Shift+Tab", () => {
+  it("indents and outdents nested bullets with Tab / Shift+Tab", () => {
+    const base = "• Parent\n• Child";
+    const indented = handleListTab(base, 14, 14, false)!;
+    expect(indented.text).toBe("• Parent\n  • Child");
+    expect(indented.selectionStart).toBe(16);
+    expect(parseListLine("  • Child")?.depth).toBe(1);
+
+    // Tab again nests deeper
+    const deeper = handleListTab(indented.text, 16, 16, false)!;
+    expect(deeper.text).toBe("• Parent\n    • Child");
+    expect(parseListLine("    • Child")?.depth).toBe(2);
+
+    // Shift+Tab outdents one level
+    const outdented = handleListTab(deeper.text, 18, 18, true)!;
+    expect(outdented.text).toBe("• Parent\n  • Child");
+    expect(outdented.selectionStart).toBe(16);
+
+    // Non-list line ignores Tab
+    expect(handleListTab("Plain text", 5, 5, false)).toBeNull();
+  });
+
+  it("indents and outdents numbered lists with independent per-depth counters", () => {
+    const base = "1. First\n2. Sub A\n3. Sub B\n4. Second";
+    // Indent lines 2 and 3 together via range selection
+    const indented = handleListTab(base, 10, 22, false)!;
+    expect(indented.text).toBe("1. First\n  1. Sub A\n  2. Sub B\n2. Second");
+
+    // Outdent line 3 back to top level
+    const line3Pos = indented.text.indexOf("Sub B");
+    const outdented = handleListTab(indented.text, line3Pos, line3Pos, true)!;
+    expect(outdented.text).toBe("1. First\n  1. Sub A\n2. Sub B\n3. Second");
+  });
+
+  it("continues nested items on Enter and outdents empty nested items", () => {
+    const contBullet = handleListEnter("• Parent\n  • Child", 18)!;
+    expect(contBullet.text).toBe("• Parent\n  • Child\n  • ");
+
+    // Enter on empty nested bullet outdents to depth 0
+    const outdentBullet = handleListEnter("• Parent\n  • ", 13)!;
+    expect(outdentBullet.text).toBe("• Parent\n• ");
+
+    // Enter on nested numbered item continues at same depth
+    const contNum = handleListEnter("1. Parent\n  1. Child", 20)!;
+    expect(contNum.text).toBe("1. Parent\n  1. Child\n  2. ");
+
+    // Enter on empty nested numbered item outdents and renumbers
+    const outdentNum = handleListEnter("1. Parent\n  1. Child\n  2. ", 26)!;
+    expect(outdentNum.text).toBe("1. Parent\n  1. Child\n2. ");
+  });
+
+  it("outdents nested items on Backspace right after the prefix", () => {
+    const outBullet = handleListBackspace("• Parent\n  • Child", 13)!;
+    expect(outBullet.text).toBe("• Parent\n• Child");
+    expect(outBullet.cursor).toBe(11);
+
+    const outNum = handleListBackspace("1. Parent\n  1. Child", 15)!;
+    expect(outNum.text).toBe("1. Parent\n2. Child");
+    expect(outNum.cursor).toBe(13);
+  });
+
+  it("indents both first line and hanging wraps for nested list items in layoutText", () => {
+    const measure = (s: string) => s.length * 10;
+    const layout = layoutText(
+      "  • Nested item that wraps cleanly",
+      { width: 160, fontSize: 16, fontFamily: "open-sans", align: "left" },
+      measure,
+    );
+    expect(layout.lines.length).toBeGreaterThan(1);
+    expect(layout.lines[0].text.startsWith("• ")).toBe(true);
+    expect(layout.lines[0].x).toBe(measure("  "));
+    expect(layout.lines[1].x).toBe(measure("  • "));
   });
 });
