@@ -987,6 +987,18 @@ export class CanvasInteractionController {
   // ---- pointer down --------------------------------------------------
 
   private onPointerDown(e: PointerEvent) {
+    // React synthetic onPointerDown handlers live on #root (above this.el), so
+    // native pointerdown on this.el fires *before* React's stopPropagation().
+    // Ignore presses inside inline DOM editors and the floating text toolbar so
+    // mouse text selection and toolbar clicks never terminate editing.
+    const target = e.target as HTMLElement | null;
+    if (
+      target?.closest(".text-editor-host")
+      || target?.closest(".text-floating-toolbar")
+    ) {
+      return;
+    }
+
     const sp = this.screenPoint(e);
     if (e.pointerType === "pen") this.host.onStylusSeen();
 

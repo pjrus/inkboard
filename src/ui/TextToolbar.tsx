@@ -41,7 +41,7 @@ export function TextToolbar({ doc, renderer }: Props) {
   const [pos, setPos] = useState<
     { left: number; top: number; placement: "above" | "below"; } | null
   >(null);
-  const [, force] = useState(0);
+  const [docVersion, force] = useState(0);
 
   const soleSelectedTextId = selection !== null
       && selection.ids.length === 1
@@ -106,7 +106,7 @@ export function TextToolbar({ doc, renderer }: Props) {
     };
     compute(renderer.getViewport());
     return renderer.onViewportChanged(compute);
-  }, [doc, renderer, activeTextId, showTextFormatting]);
+  }, [doc, renderer, activeTextId, showTextFormatting, docVersion]);
 
   if (!activeTextId || !pos) return null;
 

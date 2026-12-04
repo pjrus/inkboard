@@ -135,6 +135,23 @@ export function TextEditorOverlay({
     }
   };
 
+  // Track every selection change (mouse drags releasing outside the textarea,
+  // double-click word select, click-to-collapse, and keyboard shortcuts).
+  useEffect(() => {
+    const onSelectionChange = () => {
+      if (document.activeElement === areaRef.current) {
+        syncSelectionState();
+      }
+    };
+    const onPointerUp = () => syncSelectionState();
+    document.addEventListener("selectionchange", onSelectionChange);
+    window.addEventListener("pointerup", onPointerUp);
+    return () => {
+      document.removeEventListener("selectionchange", onSelectionChange);
+      window.removeEventListener("pointerup", onPointerUp);
+    };
+  }, [objectId]);
+
   // Allow the TextToolbar list buttons to toggle bullets or numbered lists on
   // the active textarea selection while preserving caret position and focus.
   useEffect(() => {
