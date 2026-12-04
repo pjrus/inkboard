@@ -17,6 +17,7 @@ import { fullImageLocalRect } from "../canvas/imageCrop";
 import { strokeAlpha, strokeOutline } from "../canvas/strokeGeometry";
 import {
   cellIndex,
+  getCellStyle,
   TABLE_CELL_PAD_X,
   tableHeight,
   tableWidth,
@@ -270,6 +271,32 @@ async function drawTable(
     });
   }
 
+  // Per-cell background fills
+  if (table.cellStyles) {
+    let fy = table.y;
+    for (let r = 0; r < table.rows; r++) {
+      const rh = table.rowHeights[r] ?? 44;
+      let fx = table.x;
+      for (let c = 0; c < table.cols; c++) {
+        const cw = table.colWidths[c] ?? 140;
+        const bg = getCellStyle(table, r, c)?.backgroundColor;
+        if (bg && bg !== "transparent") {
+          const bl = mapPt(fx, fy + rh);
+          page.drawRectangle({
+            x: bl.x,
+            y: bl.y,
+            width: cw * g.scale,
+            height: rh * g.scale,
+            color: pdfColor(bg),
+            rotate: pdfRotation(angle),
+          });
+        }
+        fx += cw;
+      }
+      fy += rh;
+    }
+  }
+
   const border = pdfColor(table.borderColor);
   const thickness = Math.max(0.75, 1.5 * g.scale);
 
@@ -298,22 +325,23 @@ async function drawTable(
   }
 
   // Cell text
-  const regularFont = await resources.font(table.fontFamily);
-  const boldFont = table.headerRow
-    ? await resources.font(table.fontFamily, { bold: true })
-    : regularFont;
-  const size = table.fontSize * g.scale;
-  const lineHeight = table.fontSize * 1.3;
-  const textColor = pdfColor(table.color);
   let cy = table.y;
   for (let r = 0; r < table.rows; r++) {
     const rh = table.rowHeights[r] ?? 44;
-    const cellFont = table.headerRow && r === 0 ? boldFont : regularFont;
+    const isHeader = Boolean(table.headerRow && r === 0);
     let cx = table.x;
     for (let c = 0; c < table.cols; c++) {
       const cw = table.colWidths[c] ?? 140;
       const raw = table.cells[cellIndex(table.cols, r, c)] ?? "";
       if (raw !== "") {
+        const style = getCellStyle(table, r, c);
+        const cellFontFamily = style?.fontFamily ?? table.fontFamily;
+        const cellFontSize = style?.fontSize ?? table.fontSize;
+        const cellColor = pdfColor(style?.color ?? table.color);
+        const cellAlign = style?.textAlign ?? "left";
+        const size = cellFontSize * g.scale;
+        const lineHeight = cellFontSize * 1.3;
+
         const p0 = mapPt(cx + 2, cy + 2);
         const p1 = mapPt(cx + cw - 2, cy + 2);
         const p2 = mapPt(cx + cw - 2, cy + rh - 2);
@@ -330,24 +358,95 @@ async function drawTable(
         const lines = raw.split("\n");
         const totalTextH = lines.length * lineHeight;
         const startY = lines.length === 1
-          ? cy + rh / 2 + table.fontSize * 0.32
+          ? cy + rh / 2 + cellFontSize * 0.32
           : cy
             + Math.max(
-              8 + table.fontSize,
-              (rh - totalTextH) / 2 + table.fontSize,
+              8 + cellFontSize,
+              (rh - totalTextH) / 2 + cellFontSize,
             );
-        for (let i = 0; i < lines.length; i++) {
-          const line = lines[i];
-          if (line === "") continue;
-          const pos = mapPt(cx + TABLE_CELL_PAD_X, startY + i * lineHeight);
-          page.drawText(safeText(cellFont, line), {
-            x: pos.x,
-            y: pos.y,
-            size,
-            font: cellFont,
-            color: textColor,
-            rotate: pdfRotation(angle),
-          });
+
+        if (style?.runs && style.runs.length > 0) {
+          const offsets = mapLineOffsets(raw, lines);
+          const underlineThickness = Math.max(0.75, cellFontSize * 0.06 * g.scale);
+          const underlineOffset = Math.max(1, cellFontSize * 0.12);
+          for (let i = 0; i < lines.length; i++) {
+            const line = lines[i];
+            if (line === "") continue;
+            const slices = sliceRuns(style.runs, offsets[i], line.length);
+            const resolved = await Promise.all(
+              slices.map(async (run) => {
+                const font = await resources.font(cellFontFamily, {
+                  bold: Boolean(run.bold || isHeader),
+                  italic: Boolean(run.italic),
+                });
+                const text = safeText(font, run.text);
+                const worldW = font.widthOfTextAtSize(text, size) / g.scale;
+                return { run, font, text, worldW };
+              }),
+            );
+            const totalWorldW = resolved.reduce((s, x) => s + x.worldW, 0);
+            let cursorX = cx + TABLE_CELL_PAD_X;
+            if (cellAlign === "center") {
+              cursorX = cx + Math.max(TABLE_CELL_PAD_X, (cw - totalWorldW) / 2);
+            } else if (cellAlign === "right") {
+              cursorX = cx + Math.max(
+                TABLE_CELL_PAD_X,
+                cw - TABLE_CELL_PAD_X - totalWorldW,
+              );
+            }
+            const baseY = startY + i * lineHeight;
+            for (const item of resolved) {
+              const pos = mapPt(cursorX, baseY);
+              page.drawText(item.text, {
+                x: pos.x,
+                y: pos.y,
+                size,
+                font: item.font,
+                color: cellColor,
+                rotate: pdfRotation(angle),
+              });
+              if (item.run.underline) {
+                page.drawLine({
+                  start: mapPt(cursorX, baseY + underlineOffset),
+                  end: mapPt(cursorX + item.worldW, baseY + underlineOffset),
+                  thickness: underlineThickness,
+                  color: cellColor,
+                });
+              }
+              cursorX += item.worldW;
+            }
+          }
+        } else {
+          const cellFont = await resources.font(
+            cellFontFamily,
+            isHeader ? { bold: true } : undefined,
+          );
+          for (let i = 0; i < lines.length; i++) {
+            const line = lines[i];
+            if (line === "") continue;
+            const safe = safeText(cellFont, line);
+            let textX = cx + TABLE_CELL_PAD_X;
+            if (cellAlign !== "left") {
+              const worldW = cellFont.widthOfTextAtSize(safe, size) / g.scale;
+              if (cellAlign === "center") {
+                textX = cx + Math.max(TABLE_CELL_PAD_X, (cw - worldW) / 2);
+              } else {
+                textX = cx + Math.max(
+                  TABLE_CELL_PAD_X,
+                  cw - TABLE_CELL_PAD_X - worldW,
+                );
+              }
+            }
+            const pos = mapPt(textX, startY + i * lineHeight);
+            page.drawText(safe, {
+              x: pos.x,
+              y: pos.y,
+              size,
+              font: cellFont,
+              color: cellColor,
+              rotate: pdfRotation(angle),
+            });
+          }
         }
         page.pushOperators(popGraphicsState());
       }

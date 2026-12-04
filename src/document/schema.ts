@@ -182,6 +182,17 @@ export const MAX_TABLE_ROWS = 20;
 export const MIN_TABLE_COLS = 1;
 export const MAX_TABLE_COLS = 12;
 
+/** Per-cell style overrides for a table cell; omitted fields inherit from the table. */
+export interface TableCellStyle {
+  backgroundColor?: string;
+  textAlign?: TextAlign;
+  fontFamily?: FontFamilyId;
+  fontSize?: number;
+  color?: string;
+  /** Optional inline formatting runs for this cell's text (omitted when plain). */
+  runs?: TextRun[];
+}
+
 /**
  * A structured grid table placed on the canvas.
  *
@@ -200,6 +211,8 @@ export interface TableObject {
   rowHeights: number[];
   /** Row-major flat cell strings of length rows * cols. */
   cells: string[];
+  /** Optional row-major per-cell style overrides (sparse: null entries inherit table defaults). */
+  cellStyles?: (TableCellStyle | null)[];
   /** Whether row 0 is styled as a shaded header row. */
   headerRow?: boolean;
   /** Border/grid stroke colour. */

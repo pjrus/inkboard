@@ -81,6 +81,13 @@ export interface CanvasSelection {
   backgroundColors: string[];
 }
 
+/** Reference to a specific cell within a table. */
+export interface TableCellRef {
+  tableId: string;
+  row: number;
+  col: number;
+}
+
 /** Document-level commands for the current selection (set by the canvas). */
 export interface SelectionCommands {
   setWidth: (width: number) => void;
@@ -98,13 +105,23 @@ export interface SelectionCommands {
   rotate: (angleDelta: number) => void;
   /** Enter inline editing on the single selected text box. */
   editText: () => void;
-  /** Enter inline editing on the single selected table. */
+  /** Enter inline editing on the single selected table (or selected cell). */
   editTableCell: () => void;
   addTableRow: () => void;
   removeTableRow: () => void;
   addTableCol: () => void;
   removeTableCol: () => void;
   toggleTableHeader: () => void;
+  setTableBackground: (color?: string) => void;
+  clearTableCellSelection: () => void;
+  setTableCellBackground: (color?: string) => void;
+  setTableCellAlign: (align: TextAlign) => void;
+  setTableCellFont: (font: FontFamilyId) => void;
+  setTableCellFontSize: (size: number) => void;
+  adjustTableCellFontSize: (direction: 1 | -1) => void;
+  setTableCellColor: (color: string) => void;
+  toggleTableTextFormat: (format: InlineFormatKey) => void;
+  clearTableCellContent: () => void;
   /** Enter interactive crop mode on the single selected image or page. */
   cropImage: () => void;
   remove: () => void;
@@ -125,11 +142,18 @@ interface ToolState extends ToolPreferences {
   /** Active inline formatting across the currently highlighted text range. */
   activeTextFormat: InlineFormatState;
   setActiveTextFormat: (fmt: InlineFormatState) => void;
+  /** Selected table cell (level 2: specific cell selected within a table). */
+  selectedTableCell: TableCellRef | null;
+  setSelectedTableCell: (cell: TableCellRef | null) => void;
   /** Active table cell editor target, if any. */
-  editingTableCell: { tableId: string; row: number; col: number; } | null;
-  setEditingTableCell: (
-    cell: { tableId: string; row: number; col: number; } | null,
-  ) => void;
+  editingTableCell: TableCellRef | null;
+  setEditingTableCell: (cell: TableCellRef | null) => void;
+  /** True while the active table cell editor has a non-empty character highlight (level 3). */
+  hasTableTextSelection: boolean;
+  setHasTableTextSelection: (has: boolean) => void;
+  /** Active inline formatting across the currently highlighted table cell text range. */
+  activeTableTextFormat: InlineFormatState;
+  setActiveTableTextFormat: (fmt: InlineFormatState) => void;
   /** Id of the image or PDF page currently being cropped, if any. */
   croppingImageId: string | null;
   setCroppingImageId: (id: string | null) => void;
@@ -240,8 +264,25 @@ export const useToolStore = create<ToolState>((set, get) => ({
   setHasTextSelection: (hasTextSelection) => set({ hasTextSelection }),
   activeTextFormat: EMPTY_FORMAT,
   setActiveTextFormat: (activeTextFormat) => set({ activeTextFormat }),
+  selectedTableCell: null,
+  setSelectedTableCell: (selectedTableCell) => set({ selectedTableCell }),
   editingTableCell: null,
-  setEditingTableCell: (editingTableCell) => set({ editingTableCell }),
+  setEditingTableCell: (editingTableCell) =>
+    set({
+      editingTableCell,
+      hasTableTextSelection: editingTableCell
+        ? get().hasTableTextSelection
+        : false,
+      activeTableTextFormat: editingTableCell
+        ? get().activeTableTextFormat
+        : EMPTY_FORMAT,
+    }),
+  hasTableTextSelection: false,
+  setHasTableTextSelection: (hasTableTextSelection) =>
+    set({ hasTableTextSelection }),
+  activeTableTextFormat: EMPTY_FORMAT,
+  setActiveTableTextFormat: (activeTableTextFormat) =>
+    set({ activeTableTextFormat }),
   croppingImageId: null,
   setCroppingImageId: (croppingImageId) => set({ croppingImageId }),
 
@@ -287,6 +328,15 @@ export const useToolStore = create<ToolState>((set, get) => ({
       canvasMode,
       selection: canvasMode === "view" ? null : get().selection,
       hasTextSelection: canvasMode === "view" ? false : get().hasTextSelection,
+      selectedTableCell: canvasMode === "view"
+        ? null
+        : get().selectedTableCell,
+      hasTableTextSelection: canvasMode === "view"
+        ? false
+        : get().hasTableTextSelection,
+      activeTableTextFormat: canvasMode === "view"
+        ? EMPTY_FORMAT
+        : get().activeTableTextFormat,
     });
   },
   /**

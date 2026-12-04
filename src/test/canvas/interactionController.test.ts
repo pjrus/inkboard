@@ -2,8 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CanvasInteractionController } from "../../canvas/CanvasInteractionController";
 import type { CanvasRenderer } from "../../canvas/CanvasRenderer";
 import { DEFAULT_VIEWPORT } from "../../canvas/coordinates";
+import { createTableData } from "../../canvas/tableGeometry";
 import { CanvasDocument } from "../../document/crdt";
-import { DEFAULT_LASSO_FILTER, type Tool } from "../../document/schema";
+import {
+  DEFAULT_LASSO_FILTER,
+  type TableObject,
+  type Tool,
+} from "../../document/schema";
 
 function makeFakeElement() {
   const listeners = new Map<string, Set<(e: any) => void>>();
@@ -99,6 +104,8 @@ describe("CanvasInteractionController", () => {
       angleLabel: null,
       textResize: null,
       editingTextId: null,
+      selectedTableCell: null,
+      editingTableCell: null,
       lassoPath: null,
       cropSession: null,
       getViewport: () => viewport,
@@ -110,6 +117,14 @@ describe("CanvasInteractionController", () => {
       invalidateOverlay: vi.fn(),
       getStrokes: strokes,
       hitTestText: () => undefined,
+      hitTestTable: (p: { x: number; y: number; }) =>
+        doc.getAll().find((o): o is TableObject =>
+          o.type === "table"
+          && p.x >= o.x
+          && p.x <= o.x + o.colWidths.reduce((a, b) => a + b, 0)
+          && p.y >= o.y
+          && p.y <= o.y + o.rowHeights.reduce((a, b) => a + b, 0)
+        ),
       hitTestPage: () => undefined,
       hitTestLink: () => null,
       rotationHandle: () => null,
@@ -118,6 +133,8 @@ describe("CanvasInteractionController", () => {
       getSelectionBounds: () => null,
     } as unknown as CanvasRenderer;
 
+    const onSelectedTableCellChange = vi.fn();
+    const onEditingTableCellChange = vi.fn();
     const controller = new CanvasInteractionController(
       el as unknown as HTMLElement,
       renderer,
@@ -140,6 +157,8 @@ describe("CanvasInteractionController", () => {
         onSelectionChange: vi.fn(),
         onObjectSelectionChange: vi.fn(),
         onEditingTextChange: vi.fn(),
+        onSelectedTableCellChange,
+        onEditingTableCellChange,
       },
     );
 
@@ -147,6 +166,8 @@ describe("CanvasInteractionController", () => {
       el,
       doc,
       controller,
+      onSelectedTableCellChange,
+      onEditingTableCellChange,
       setTool: (t: Tool) => {
         tool = t;
       },
@@ -276,5 +297,114 @@ describe("CanvasInteractionController", () => {
     expect(doc.getAll()).toHaveLength(0);
     controller.destroy();
     doc.destroy();
+  });
+
+  it("drills down through table -> cell -> inline edit on successive clicks", () => {
+    vi.useFakeTimers();
+    try {
+      const {
+        el,
+        doc,
+        controller,
+        onSelectedTableCellChange,
+        onEditingTableCellChange,
+      } = setup("pan");
+      const table = doc.addTable(
+        createTableData({
+          x: 100,
+          y: 100,
+          rows: 2,
+          cols: 2,
+          color: "#1b1b1f",
+          borderColor: "#1b1b1f",
+          cellWidth: 100,
+          cellHeight: 50,
+        }),
+      );
+
+      // Click 1: selects whole table (no cell selected yet)
+      el.dispatch(
+        "pointerdown",
+        makePointerEvent({
+          pointerType: "mouse",
+          pointerId: 1,
+          clientX: 250,
+          clientY: 175,
+        }),
+      );
+      el.dispatch(
+        "pointerup",
+        makePointerEvent({
+          type: "pointerup",
+          pointerType: "mouse",
+          pointerId: 1,
+          clientX: 250,
+          clientY: 175,
+        }),
+      );
+      expect(controller.getSelectedIds()).toEqual([table.id]);
+      expect(onSelectedTableCellChange).not.toHaveBeenCalled();
+      expect(onEditingTableCellChange).not.toHaveBeenCalled();
+
+      // Advance past double-tap window, then Click 2 on cell (1, 1): selects cell
+      vi.advanceTimersByTime(600);
+      el.dispatch(
+        "pointerdown",
+        makePointerEvent({
+          pointerType: "mouse",
+          pointerId: 2,
+          clientX: 250,
+          clientY: 175,
+        }),
+      );
+      el.dispatch(
+        "pointerup",
+        makePointerEvent({
+          type: "pointerup",
+          pointerType: "mouse",
+          pointerId: 2,
+          clientX: 250,
+          clientY: 175,
+        }),
+      );
+      expect(onSelectedTableCellChange).toHaveBeenLastCalledWith({
+        tableId: table.id,
+        row: 1,
+        col: 1,
+      });
+      expect(onEditingTableCellChange).not.toHaveBeenCalled();
+
+      // Advance past double-tap window, then Click 3 on same cell: opens inline edit
+      vi.advanceTimersByTime(600);
+      el.dispatch(
+        "pointerdown",
+        makePointerEvent({
+          pointerType: "mouse",
+          pointerId: 3,
+          clientX: 250,
+          clientY: 175,
+        }),
+      );
+      el.dispatch(
+        "pointerup",
+        makePointerEvent({
+          type: "pointerup",
+          pointerType: "mouse",
+          pointerId: 3,
+          clientX: 250,
+          clientY: 175,
+        }),
+      );
+      expect(onEditingTableCellChange).toHaveBeenLastCalledWith({
+        tableId: table.id,
+        row: 1,
+        col: 1,
+      });
+
+      controller.destroy();
+      doc.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -3,9 +3,11 @@ import { CanvasDocument } from "../../document/crdt";
 import type { TextObject } from "../../document/schema";
 import {
   activeFormatInRange,
+  formatRuns,
   mapLineOffsets,
   runsFromDelta,
   sliceRuns,
+  spliceRuns,
 } from "../../text/textFormatting";
 
 describe("inline text formatting (bold, italic, underline)", () => {
@@ -94,5 +96,41 @@ describe("inline text formatting (bold, italic, underline)", () => {
     doc.undo();
     doc.undo();
     expect((doc.get(obj.id) as TextObject).runs).toBeUndefined();
+  });
+
+  it("formats and splices plain-string runs for table cell editing", () => {
+    const bolded = formatRuns(undefined, "Hello world", 6, 5, { bold: true });
+    expect(bolded).toEqual([
+      { text: "Hello " },
+      { text: "world", bold: true },
+    ]);
+
+    const italicAndUnderline = formatRuns(bolded, "Hello world", 6, 5, {
+      italic: true,
+      underline: true,
+    });
+    expect(italicAndUnderline).toEqual([
+      { text: "Hello " },
+      { text: "world", bold: true, italic: true, underline: true },
+    ]);
+
+    // Typing inside the bolded word inherits its formatting
+    const typed = spliceRuns(
+      italicAndUnderline,
+      "Hello world",
+      "Hello worlds!",
+    );
+    expect(typed).toEqual([
+      { text: "Hello " },
+      { text: "worlds!", bold: true, italic: true, underline: true },
+    ]);
+
+    // Clearing all attributes collapses back to undefined
+    const cleared = formatRuns(typed, "Hello worlds!", 6, 7, {
+      bold: null,
+      italic: null,
+      underline: null,
+    });
+    expect(cleared).toBeUndefined();
   });
 });

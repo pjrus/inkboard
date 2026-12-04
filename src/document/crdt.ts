@@ -2,7 +2,12 @@ import * as Y from "yjs";
 import { computeBoundsFlat } from "../canvas/strokeGeometry";
 import { objectCenter, rotatePoint } from "../canvas/transform";
 import { nextFontSizeStep } from "../text/textCommands";
-import { runsFromDelta } from "../text/textFormatting";
+import {
+  formatRuns,
+  type InlineFormatKey,
+  runsFromDelta,
+  spliceRuns,
+} from "../text/textFormatting";
 import { DEFAULT_BACKGROUND, legacyBackground } from "../theme/canvasTheme";
 import { newId } from "./ids";
 import type {
@@ -12,6 +17,7 @@ import type {
   PDFDocumentMetadata,
   PDFLayout,
   StrokeObject,
+  TableCellStyle,
   TableObject,
   TextObject,
 } from "./schema";
@@ -269,6 +275,13 @@ export class CanvasDocument {
       colWidths: input.colWidths.slice(),
       rowHeights: input.rowHeights.slice(),
       cells: input.cells.slice(),
+      ...(input.cellStyles
+        ? {
+          cellStyles: input.cellStyles.map((s) =>
+            s ? { ...s, ...(s.runs ? { runs: s.runs.map((r) => ({ ...r })) } : {}) } : null
+          ),
+        }
+        : {}),
       createdAt: now,
       updatedAt: now,
     };
@@ -291,15 +304,127 @@ export class CanvasDocument {
     if (row < 0 || row >= rows || col < 0 || col >= cols) return;
     const idx = row * cols + col;
     const current = (m.get("cells") as string[]) ?? [];
-    if (current[idx] === value) return;
+    const prevValue = current[idx] ?? "";
+    if (prevValue === value) return;
     const next = current.slice();
     next[idx] = value;
+
+    const currentStyles = m.get("cellStyles") as
+      | (TableCellStyle | null)[]
+      | undefined;
+    let nextStyles: (TableCellStyle | null)[] | undefined;
+    if (currentStyles && currentStyles[idx]?.runs) {
+      const updatedRuns = spliceRuns(currentStyles[idx]!.runs, prevValue, value);
+      nextStyles = currentStyles.slice();
+      const updatedCell: TableCellStyle = { ...currentStyles[idx]! };
+      if (updatedRuns) updatedCell.runs = updatedRuns;
+      else delete updatedCell.runs;
+      nextStyles[idx] = Object.keys(updatedCell).length > 0
+        ? updatedCell
+        : null;
+    }
+
     const fn = () => {
       m.set("cells", next);
+      if (nextStyles) {
+        if (nextStyles.some((s) => s !== null)) m.set("cellStyles", nextStyles);
+        else m.delete("cellStyles");
+      }
       m.set("updatedAt", Date.now());
     };
     if (grouped) this.transactGrouped(fn);
     else this.transact(fn);
+  }
+
+  /** Update per-cell style overrides (fill, alignment, font, size, colour) in one undo step. */
+  setTableCellStyle(
+    id: string,
+    row: number,
+    col: number,
+    patch: Partial<TableCellStyle>,
+  ): void {
+    const m = this.objects.get(id);
+    if (!m || m.get("type") !== "table") return;
+    const rows = m.get("rows") as number;
+    const cols = m.get("cols") as number;
+    if (row < 0 || row >= rows || col < 0 || col >= cols) return;
+    const idx = row * cols + col;
+    const existing = m.get("cellStyles") as
+      | (TableCellStyle | null)[]
+      | undefined;
+    const styles: (TableCellStyle | null)[] = existing
+      ? existing.slice()
+      : Array.from({ length: rows * cols }, () => null);
+    while (styles.length < rows * cols) styles.push(null);
+
+    const nextCell: TableCellStyle = { ...(styles[idx] ?? {}) };
+    for (const [k, v] of Object.entries(patch)) {
+      if (
+        (k === "backgroundColor"
+          && (v === undefined || v === "" || v === "transparent"))
+        || v === undefined
+      ) {
+        delete nextCell[k as keyof TableCellStyle];
+      } else {
+        (nextCell as Record<string, unknown>)[k] = v;
+      }
+    }
+    styles[idx] = Object.keys(nextCell).length > 0 ? nextCell : null;
+
+    this.transact(() => {
+      if (styles.some((s) => s !== null)) m.set("cellStyles", styles);
+      else m.delete("cellStyles");
+      m.set("updatedAt", Date.now());
+    });
+  }
+
+  /** Apply inline bold/italic/underline formatting to a character range in a table cell. */
+  formatTableCellText(
+    id: string,
+    row: number,
+    col: number,
+    index: number,
+    length: number,
+    attrs: Partial<Record<InlineFormatKey, boolean | null>>,
+  ): void {
+    if (length <= 0) return;
+    const m = this.objects.get(id);
+    if (!m || m.get("type") !== "table") return;
+    const rows = m.get("rows") as number;
+    const cols = m.get("cols") as number;
+    if (row < 0 || row >= rows || col < 0 || col >= cols) return;
+    const idx = row * cols + col;
+    const cells = (m.get("cells") as string[]) ?? [];
+    const text = cells[idx] ?? "";
+    const existing = m.get("cellStyles") as
+      | (TableCellStyle | null)[]
+      | undefined;
+    const currentRuns = existing?.[idx]?.runs;
+    const nextRuns = formatRuns(currentRuns, text, index, length, attrs);
+    this.setTableCellStyle(id, row, col, { runs: nextRuns });
+  }
+
+  /** Step a table cell's font size to the next/previous preset in one undo step. */
+  adjustTableCellFontSize(
+    id: string,
+    row: number,
+    col: number,
+    direction: 1 | -1,
+  ): void {
+    const m = this.objects.get(id);
+    if (!m || m.get("type") !== "table") return;
+    const rows = m.get("rows") as number;
+    const cols = m.get("cols") as number;
+    if (row < 0 || row >= rows || col < 0 || col >= cols) return;
+    const idx = row * cols + col;
+    const existing = m.get("cellStyles") as
+      | (TableCellStyle | null)[]
+      | undefined;
+    const currentSize = existing?.[idx]?.fontSize
+      ?? (m.get("fontSize") as number);
+    this.setTableCellStyle(id, row, col, {
+      fontSize: nextFontSizeStep(currentSize, direction),
+    });
   }
 
   /** Apply structural or style updates to a table in one undo step. */
@@ -313,6 +438,7 @@ export class CanvasDocument {
         | "colWidths"
         | "rowHeights"
         | "cells"
+        | "cellStyles"
         | "headerRow"
         | "borderColor"
         | "color"
@@ -327,8 +453,14 @@ export class CanvasDocument {
     if (!m || m.get("type") !== "table") return;
     this.transact(() => {
       for (const [k, v] of Object.entries(patch)) {
-        if (v === undefined) m.delete(k);
-        else m.set(k, Array.isArray(v) ? v.slice() : v);
+        if (
+          v === undefined
+          || (k === "backgroundColor" && (v === "" || v === "transparent"))
+        ) {
+          m.delete(k);
+        } else {
+          m.set(k, Array.isArray(v) ? v.slice() : v);
+        }
       }
       m.set("updatedAt", Date.now());
     });
@@ -490,6 +622,19 @@ export class CanvasDocument {
           m.set("colWidths", o.colWidths.slice());
           m.set("rowHeights", o.rowHeights.slice());
           m.set("cells", o.cells.slice());
+          if (o.cellStyles) {
+            m.set(
+              "cellStyles",
+              o.cellStyles.map((s) =>
+                s
+                  ? {
+                    ...s,
+                    ...(s.runs ? { runs: s.runs.map((r) => ({ ...r })) } : {}),
+                  }
+                  : null
+              ),
+            );
+          }
           m.set("updatedAt", now);
         }
         this.objects.set(id, m);

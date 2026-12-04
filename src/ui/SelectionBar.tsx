@@ -21,9 +21,13 @@ export function SelectionBar() {
   const selection = useToolStore((s) => s.selection);
   const commands = useToolStore((s) => s.selectionCommands);
   const editing = useToolStore((s) => s.editingTextId);
+  const selectedCell = useToolStore((s) => s.selectedTableCell);
   const editingCell = useToolStore((s) => s.editingTableCell);
   const cropping = useToolStore((s) => s.croppingImageId);
-  if (!selection || !commands || editing || editingCell || cropping) {
+  if (
+    !selection || !commands || editing || selectedCell || editingCell
+    || cropping
+  ) {
     return null;
   }
 
@@ -108,61 +112,13 @@ export function SelectionBar() {
         </button>
       )}
       {tables === 1 && strokes === 0 && texts === 0 && images === 0 && (
-        <>
-          <div className="stepper" role="group" aria-label="Rows">
-            <button
-              type="button"
-              aria-label="Remove row"
-              title="Remove row"
-              onClick={() => commands.removeTableRow()}
-            >
-              &minus;
-            </button>
-            <span className="stepper-value">Row</span>
-            <button
-              type="button"
-              aria-label="Add row"
-              title="Add row"
-              onClick={() => commands.addTableRow()}
-            >
-              +
-            </button>
-          </div>
-          <div className="stepper" role="group" aria-label="Columns">
-            <button
-              type="button"
-              aria-label="Remove column"
-              title="Remove column"
-              onClick={() => commands.removeTableCol()}
-            >
-              &minus;
-            </button>
-            <span className="stepper-value">Col</span>
-            <button
-              type="button"
-              aria-label="Add column"
-              title="Add column"
-              onClick={() => commands.addTableCol()}
-            >
-              +
-            </button>
-          </div>
-          <button
-            type="button"
-            className="btn btn-sm"
-            title="Toggle shaded header row"
-            onClick={() => commands.toggleTableHeader()}
-          >
-            Header
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => commands.editTableCell()}
-          >
-            Edit cell
-          </button>
-        </>
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={() => commands.editTableCell()}
+        >
+          Edit cell
+        </button>
       )}
       {images === 1 && strokes === 0 && texts === 0 && tables === 0 && (
         <button

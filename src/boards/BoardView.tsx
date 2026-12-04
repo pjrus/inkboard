@@ -280,11 +280,20 @@ export function BoardView({ boardId, onBack }: Props) {
           }
           break;
         case "escape":
+          if (store.selectedTableCell && cmds) {
+            cmds.clearTableCellSelection();
+            break;
+          }
           h?.controller.setSelection(null);
           cmds?.clear();
           break;
         case "delete":
         case "backspace": {
+          if (store.selectedTableCell && cmds) {
+            e.preventDefault();
+            cmds.clearTableCellContent();
+            break;
+          }
           if (sel && cmds) {
             e.preventDefault();
             cmds.remove();

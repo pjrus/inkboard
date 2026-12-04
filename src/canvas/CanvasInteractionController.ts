@@ -124,6 +124,12 @@ type State =
     pointerId: number;
     start: Point;
     moved: boolean;
+    pendingTableCell?: {
+      tableId: string;
+      row: number;
+      col: number;
+      alreadySelectedCell: boolean;
+    };
   }
   | {
     type: "rotatingSelection";
@@ -175,6 +181,9 @@ export interface ControllerHost {
   onSelectionChange(id: string | null): void;
   onObjectSelectionChange(sel: CanvasSelection | null): void;
   onEditingTextChange(id: string | null): void;
+  onSelectedTableCellChange?: (
+    cell: { tableId: string; row: number; col: number; } | null,
+  ) => void;
   onEditingTableCellChange?: (
     cell: { tableId: string; row: number; col: number; } | null,
   ) => void;
@@ -200,6 +209,11 @@ export class CanvasInteractionController {
   /** Local object selection; never enters the document. */
   private selectedIds = new Set<string>();
   private editingTextId: string | null = null;
+  private selectedTableCell: {
+    tableId: string;
+    row: number;
+    col: number;
+  } | null = null;
   private editingTableCell: {
     tableId: string;
     row: number;
@@ -233,6 +247,25 @@ export class CanvasInteractionController {
           if (c.kind === "remove" && c.id === this.editingTableCell?.tableId) {
             this.endTableCellEdit();
           }
+          if (c.kind === "remove" && c.id === this.selectedTableCell?.tableId) {
+            this.setSelectedTableCell(null);
+          }
+          if (c.kind === "update" && c.object.type === "table") {
+            if (
+              this.editingTableCell?.tableId === c.id
+              && (this.editingTableCell.row >= c.object.rows
+                || this.editingTableCell.col >= c.object.cols)
+            ) {
+              this.endTableCellEdit();
+            }
+            if (
+              this.selectedTableCell?.tableId === c.id
+              && (this.selectedTableCell.row >= c.object.rows
+                || this.selectedTableCell.col >= c.object.cols)
+            ) {
+              this.setSelectedTableCell(null);
+            }
+          }
           if (c.kind === "remove" && c.id === this.cropSession?.id) {
             this.cancelCrop();
           }
@@ -259,11 +292,13 @@ export class CanvasInteractionController {
     if (this.selectedIds.size === 0) {
       if (this.editingTextId) this.endTextEdit();
       if (this.editingTableCell) this.endTableCellEdit();
+      if (this.selectedTableCell) this.setSelectedTableCell(null);
       return;
     }
     this.selectedIds.clear();
     if (this.editingTextId) this.endTextEdit();
     if (this.editingTableCell) this.endTableCellEdit();
+    if (this.selectedTableCell) this.setSelectedTableCell(null);
     this.publishSelection();
   }
 
@@ -524,6 +559,13 @@ export class CanvasInteractionController {
         sel.backgroundColors.push(o.backgroundColor ?? "transparent");
       }
     }
+    if (
+      this.selectedTableCell
+      && (this.selectedIds.size !== 1
+        || !this.selectedIds.has(this.selectedTableCell.tableId))
+    ) {
+      this.setSelectedTableCell(null);
+    }
     this.host.onObjectSelectionChange(sel.ids.length ? sel : null);
   }
 
@@ -644,6 +686,22 @@ export class CanvasInteractionController {
     return obj;
   }
 
+  setSelectedTableCell(
+    cell: { tableId: string; row: number; col: number; } | null,
+  ) {
+    if (
+      this.selectedTableCell?.tableId === cell?.tableId
+      && this.selectedTableCell?.row === cell?.row
+      && this.selectedTableCell?.col === cell?.col
+    ) {
+      return;
+    }
+    this.selectedTableCell = cell;
+    this.renderer.selectedTableCell = cell;
+    this.renderer.invalidateStatic();
+    this.host.onSelectedTableCellChange?.(cell);
+  }
+
   beginTableCellEdit(tableId: string, row: number, col: number) {
     const obj = this.doc.get(tableId);
     if (!obj || obj.type !== "table") return;
@@ -651,16 +709,24 @@ export class CanvasInteractionController {
     if (this.editingTextId) this.endTextEdit();
     this.doc.closeUndoGroup();
     const cell = { tableId, row, col };
+    if (!this.selectedIds.has(tableId) || this.selectedIds.size !== 1) {
+      this.selectedIds = new Set([tableId]);
+      this.publishSelection();
+    }
+    this.setSelectedTableCell(cell);
     this.editingTableCell = cell;
     this.renderer.editingTableCell = cell;
     this.renderer.invalidateStatic();
     this.host.onEditingTableCellChange?.(cell);
   }
 
-  endTableCellEdit() {
+  endTableCellEdit(keepCellSelected = false) {
     if (!this.editingTableCell) return;
     this.editingTableCell = null;
     this.renderer.editingTableCell = null;
+    if (!keepCellSelected) {
+      this.setSelectedTableCell(null);
+    }
     this.doc.closeUndoGroup();
     this.renderer.invalidateStatic();
     this.host.onEditingTableCellChange?.(null);
@@ -673,7 +739,27 @@ export class CanvasInteractionController {
     return obj?.type === "table" ? obj : undefined;
   }
 
+  private activeTableCellTarget(): {
+    table: TableObject;
+    row: number;
+    col: number;
+  } | null {
+    const ref = this.editingTableCell ?? this.selectedTableCell;
+    if (!ref) return null;
+    const obj = this.doc.get(ref.tableId);
+    if (!obj || obj.type !== "table") return null;
+    if (ref.row < 0 || ref.row >= obj.rows || ref.col < 0 || ref.col >= obj.cols) {
+      return null;
+    }
+    return { table: obj, row: ref.row, col: ref.col };
+  }
+
   editSelectedTableCell() {
+    const active = this.activeTableCellTarget();
+    if (active) {
+      this.beginTableCellEdit(active.table.id, active.row, active.col);
+      return;
+    }
     const t = this.soleSelectedTable();
     if (t) this.beginTableCellEdit(t.id, 0, 0);
   }
@@ -710,6 +796,76 @@ export class CanvasInteractionController {
     const t = this.soleSelectedTable();
     if (!t) return;
     this.doc.updateTable(t.id, { headerRow: !t.headerRow });
+  }
+
+  setSelectedTableBackground(backgroundColor?: string) {
+    const t = this.soleSelectedTable();
+    if (!t) return;
+    this.doc.updateTable(t.id, { backgroundColor });
+  }
+
+  setSelectedTableCellBackground(backgroundColor?: string) {
+    const target = this.activeTableCellTarget();
+    if (!target) return;
+    this.doc.setTableCellStyle(target.table.id, target.row, target.col, {
+      backgroundColor,
+    });
+  }
+
+  setSelectedTableCellAlign(textAlign: TextAlign) {
+    const target = this.activeTableCellTarget();
+    if (!target) return;
+    this.doc.setTableCellStyle(target.table.id, target.row, target.col, {
+      textAlign,
+    });
+  }
+
+  setSelectedTableCellFont(fontFamily: FontFamilyId) {
+    const target = this.activeTableCellTarget();
+    if (!target) return;
+    this.doc.setTableCellStyle(target.table.id, target.row, target.col, {
+      fontFamily,
+    });
+  }
+
+  setSelectedTableCellFontSize(fontSize: number) {
+    const target = this.activeTableCellTarget();
+    if (!target) return;
+    this.doc.setTableCellStyle(target.table.id, target.row, target.col, {
+      fontSize,
+    });
+  }
+
+  adjustSelectedTableCellFontSize(direction: 1 | -1) {
+    const target = this.activeTableCellTarget();
+    if (!target) return;
+    this.doc.adjustTableCellFontSize(
+      target.table.id,
+      target.row,
+      target.col,
+      direction,
+    );
+  }
+
+  setSelectedTableCellColor(color: string) {
+    const target = this.activeTableCellTarget();
+    if (!target) return;
+    this.doc.setTableCellStyle(target.table.id, target.row, target.col, {
+      color,
+    });
+  }
+
+  toggleSelectedTableTextFormat(format: InlineFormatKey) {
+    if (!this.editingTableCell) return;
+    window.dispatchEvent(
+      new CustomEvent("inkboard:toggle-table-format", { detail: { format } }),
+    );
+  }
+
+  clearSelectedTableCellContent() {
+    const target = this.activeTableCellTarget();
+    if (!target) return;
+    this.doc.setTableCell(target.table.id, target.row, target.col, "", false);
   }
 
   // ---- lasso ---------------------------------------------------------
@@ -1042,6 +1198,16 @@ export class CanvasInteractionController {
       return;
     }
     if (this.editingTableCell) {
+      const wp = screenToWorld(sp, this.viewport);
+      const curTable = this.doc.get(this.editingTableCell.tableId);
+      if (curTable?.type === "table") {
+        const hit = hitTestTableCell(curTable, wp);
+        if (hit) {
+          e.preventDefault();
+          this.beginTableCellEdit(curTable.id, hit.row, hit.col);
+          return;
+        }
+      }
       this.endTableCellEdit();
       return;
     }
@@ -1239,11 +1405,39 @@ export class CanvasInteractionController {
             return;
           }
         }
+        let pendingTableCell:
+          | {
+            tableId: string;
+            row: number;
+            col: number;
+            alreadySelectedCell: boolean;
+          }
+          | undefined;
+        if (
+          table
+          && this.selectedIds.size === 1
+          && this.selectedIds.has(table.id)
+          && !e.shiftKey
+        ) {
+          const hit = hitTestTableCell(table, wp);
+          if (hit) {
+            pendingTableCell = {
+              tableId: table.id,
+              row: hit.row,
+              col: hit.col,
+              alreadySelectedCell:
+                this.selectedTableCell?.tableId === table.id
+                && this.selectedTableCell.row === hit.row
+                && this.selectedTableCell.col === hit.col,
+            };
+          }
+        }
         this.state = {
           type: "movingSelection",
           pointerId: e.pointerId,
           start: sp,
           moved: false,
+          pendingTableCell,
         };
         this.updateCursor();
         return;
@@ -1304,30 +1498,54 @@ export class CanvasInteractionController {
     this.updateCursor();
   }
 
-  /** Click selects a table; a second click opens the clicked cell for editing. */
+  /**
+   * 3-level table interaction:
+   * 1. First click on an unselected table selects the whole table.
+   * 2. Clicking a cell on an already-selected table (without dragging) selects that cell.
+   * 3. Clicking the already-selected cell again (or double-clicking any cell) edits its text.
+   */
   private beginTableInteraction(
     table: TableObject,
     wp: Point,
     sp: Point,
     e: PointerEvent,
   ) {
+    const wasSoleTable = this.selectedIds.size === 1
+      && this.selectedIds.has(table.id);
     const doubled = this.isDoubleTap(sp, table.id);
     if (!e.shiftKey && !this.selectedIds.has(table.id)) {
       this.selectedIds = new Set([table.id]);
-    } else if (e.shiftKey) this.selectedIds.add(table.id);
+      this.setSelectedTableCell(null);
+    } else if (e.shiftKey) {
+      this.selectedIds.add(table.id);
+      this.setSelectedTableCell(null);
+    }
     this.publishSelection();
+    const hit = hitTestTableCell(table, wp);
     if (doubled) {
-      const hit = hitTestTableCell(table, wp) ?? { row: 0, col: 0 };
+      const target = hit ?? { row: 0, col: 0 };
       e.preventDefault();
-      this.beginTableCellEdit(table.id, hit.row, hit.col);
+      this.beginTableCellEdit(table.id, target.row, target.col);
       this.state = { type: "idle" };
       return;
     }
+    const pendingTableCell = wasSoleTable && !e.shiftKey && hit
+      ? {
+        tableId: table.id,
+        row: hit.row,
+        col: hit.col,
+        alreadySelectedCell:
+          this.selectedTableCell?.tableId === table.id
+          && this.selectedTableCell.row === hit.row
+          && this.selectedTableCell.col === hit.col,
+      }
+      : undefined;
     this.state = {
       type: "movingSelection",
       pointerId: e.pointerId,
       start: sp,
       moved: false,
+      pendingTableCell,
     };
     this.updateCursor();
   }
@@ -1571,10 +1789,18 @@ export class CanvasInteractionController {
       case "movingSelection": {
         const drag = this.renderer.selectionPreview;
         this.renderer.selectionPreview = null;
-        // A tap inside the selection without movement keeps the selection.
+        // A tap inside the selection without movement keeps the selection, or
+        // drills down from whole table -> specific cell -> inline cell edit.
         // One drag, one CRDT transaction, one undo entry.
         if (s.moved && drag) {
           this.doc.translateObjects(this.getSelectedIds(), drag.dx, drag.dy);
+        } else if (!s.moved && s.pendingTableCell) {
+          const { tableId, row, col, alreadySelectedCell } = s.pendingTableCell;
+          if (alreadySelectedCell) {
+            this.beginTableCellEdit(tableId, row, col);
+          } else {
+            this.setSelectedTableCell({ tableId, row, col });
+          }
         }
         this.renderer.invalidateStatic();
         break;

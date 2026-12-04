@@ -8,6 +8,7 @@ import {
   MAX_TABLE_ROWS,
   MIN_TABLE_COLS,
   MIN_TABLE_ROWS,
+  type TableCellStyle,
   type TableObject,
 } from "../document/schema";
 import type { Point as XY } from "./coordinates";
@@ -49,6 +50,61 @@ export function cellIndex(cols: number, row: number, col: number): number {
 export function getCellText(t: TableObject, row: number, col: number): string {
   if (row < 0 || row >= t.rows || col < 0 || col >= t.cols) return "";
   return t.cells[cellIndex(t.cols, row, col)] ?? "";
+}
+
+export function getCellStyle(
+  t: TableObject,
+  row: number,
+  col: number,
+): TableCellStyle | undefined {
+  if (!t.cellStyles || row < 0 || row >= t.rows || col < 0 || col >= t.cols) {
+    return undefined;
+  }
+  return t.cellStyles[cellIndex(t.cols, row, col)] ?? undefined;
+}
+
+/** World-space axis-aligned bounding box of a cell, accounting for table rotation. */
+export function transformedCellBounds(
+  t: TableObject,
+  row: number,
+  col: number,
+): Bounds {
+  const r = cellRect(t, row, col);
+  const angle = t.rotation ?? 0;
+  if (angle === 0) {
+    return {
+      minX: r.x,
+      minY: r.y,
+      maxX: r.x + r.width,
+      maxY: r.y + r.height,
+    };
+  }
+  const b = tableBounds(t);
+  const cx = (b.minX + b.maxX) / 2;
+  const cy = (b.minY + b.maxY) / 2;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const corners = [
+    { x: r.x, y: r.y },
+    { x: r.x + r.width, y: r.y },
+    { x: r.x + r.width, y: r.y + r.height },
+    { x: r.x, y: r.y + r.height },
+  ];
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const pt of corners) {
+    const dx = pt.x - cx;
+    const dy = pt.y - cy;
+    const rx = cx + dx * cos - dy * sin;
+    const ry = cy + dx * sin + dy * cos;
+    if (rx < minX) minX = rx;
+    if (ry < minY) minY = ry;
+    if (rx > maxX) maxX = rx;
+    if (ry > maxY) maxY = ry;
+  }
+  return { minX, minY, maxX, maxY };
 }
 
 /** Upright world-space rectangle for cell `(row, col)`. */
@@ -163,62 +219,101 @@ export function createTableData(opts: {
 
 export function addTableRowData(
   t: TableObject,
-): Pick<TableObject, "rows" | "rowHeights" | "cells"> | null {
+): Pick<TableObject, "rows" | "rowHeights" | "cells" | "cellStyles"> | null {
   if (t.rows >= MAX_TABLE_ROWS) return null;
   const lastHeight = t.rowHeights[t.rowHeights.length - 1]
     ?? DEFAULT_CELL_HEIGHT;
-  return {
+  const res: Pick<
+    TableObject,
+    "rows" | "rowHeights" | "cells" | "cellStyles"
+  > = {
     rows: t.rows + 1,
     rowHeights: [...t.rowHeights, lastHeight],
     cells: [...t.cells, ...Array.from({ length: t.cols }, () => "")],
   };
+  if (t.cellStyles) {
+    res.cellStyles = [
+      ...t.cellStyles,
+      ...Array.from({ length: t.cols }, () => null),
+    ];
+  }
+  return res;
 }
 
 export function removeTableRowData(
   t: TableObject,
-): Pick<TableObject, "rows" | "rowHeights" | "cells"> | null {
+): Pick<TableObject, "rows" | "rowHeights" | "cells" | "cellStyles"> | null {
   if (t.rows <= MIN_TABLE_ROWS) return null;
-  return {
+  const count = (t.rows - 1) * t.cols;
+  const res: Pick<
+    TableObject,
+    "rows" | "rowHeights" | "cells" | "cellStyles"
+  > = {
     rows: t.rows - 1,
     rowHeights: t.rowHeights.slice(0, -1),
-    cells: t.cells.slice(0, (t.rows - 1) * t.cols),
+    cells: t.cells.slice(0, count),
   };
+  if (t.cellStyles) {
+    res.cellStyles = t.cellStyles.slice(0, count);
+  }
+  return res;
 }
 
 export function addTableColData(
   t: TableObject,
-): Pick<TableObject, "cols" | "colWidths" | "cells"> | null {
+): Pick<TableObject, "cols" | "colWidths" | "cells" | "cellStyles"> | null {
   if (t.cols >= MAX_TABLE_COLS) return null;
   const lastWidth = t.colWidths[t.colWidths.length - 1] ?? DEFAULT_CELL_WIDTH;
   const nextCols = t.cols + 1;
   const nextCells: string[] = [];
+  const nextStyles: (TableCellStyle | null)[] | undefined = t.cellStyles
+    ? []
+    : undefined;
   for (let r = 0; r < t.rows; r++) {
     for (let c = 0; c < t.cols; c++) {
-      nextCells.push(t.cells[cellIndex(t.cols, r, c)] ?? "");
+      const idx = cellIndex(t.cols, r, c);
+      nextCells.push(t.cells[idx] ?? "");
+      if (nextStyles) nextStyles.push(t.cellStyles![idx] ?? null);
     }
     nextCells.push("");
+    if (nextStyles) nextStyles.push(null);
   }
-  return {
+  const res: Pick<
+    TableObject,
+    "cols" | "colWidths" | "cells" | "cellStyles"
+  > = {
     cols: nextCols,
     colWidths: [...t.colWidths, lastWidth],
     cells: nextCells,
   };
+  if (nextStyles) res.cellStyles = nextStyles;
+  return res;
 }
 
 export function removeTableColData(
   t: TableObject,
-): Pick<TableObject, "cols" | "colWidths" | "cells"> | null {
+): Pick<TableObject, "cols" | "colWidths" | "cells" | "cellStyles"> | null {
   if (t.cols <= MIN_TABLE_COLS) return null;
   const nextCols = t.cols - 1;
   const nextCells: string[] = [];
+  const nextStyles: (TableCellStyle | null)[] | undefined = t.cellStyles
+    ? []
+    : undefined;
   for (let r = 0; r < t.rows; r++) {
     for (let c = 0; c < nextCols; c++) {
-      nextCells.push(t.cells[cellIndex(t.cols, r, c)] ?? "");
+      const idx = cellIndex(t.cols, r, c);
+      nextCells.push(t.cells[idx] ?? "");
+      if (nextStyles) nextStyles.push(t.cellStyles![idx] ?? null);
     }
   }
-  return {
+  const res: Pick<
+    TableObject,
+    "cols" | "colWidths" | "cells" | "cellStyles"
+  > = {
     cols: nextCols,
     colWidths: t.colWidths.slice(0, -1),
     cells: nextCells,
   };
+  if (nextStyles) res.cellStyles = nextStyles;
+  return res;
 }
