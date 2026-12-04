@@ -9,21 +9,26 @@ import type { Bounds, PenTool, StrokePoint } from "../document/schema";
 export function strokeOptions(
   tool: PenTool,
   width: number,
-  hasPressure: boolean,
+  _hasPressure: boolean,
 ) {
+  // Never use perfect-freehand's simulated pressure: it derives width from
+  // inter-point spacing, so RDP simplification on stroke commit would cause
+  // strokes to visibly shrink or thicken as soon as drawing finishes.
+  // Real stylus pressure is still honoured via `thinning` and per-point
+  // pressure values; non-pressure input stays at a uniform 0.5 pressure.
   const base = {
     size: width,
     smoothing: 0.5,
     streamline: 0.45,
     last: true,
-    simulatePressure: !hasPressure,
+    simulatePressure: false,
   };
   if (tool === "highlighter") {
     // Constant width: a marker does not taper with speed or pressure.
-    return { ...base, thinning: 0, simulatePressure: false };
+    return { ...base, thinning: 0 };
   }
   if (tool === "pencil") {
-    // Slightly more responsive to speed than the pen, but never vanishing.
+    // Slightly more responsive to pressure than the highlighter, never vanishing.
     return { ...base, thinning: 0.4, smoothing: 0.4, streamline: 0.35 };
   }
   return { ...base, thinning: 0.5 };
