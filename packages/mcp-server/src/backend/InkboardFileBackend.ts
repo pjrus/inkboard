@@ -95,7 +95,7 @@ export class InkboardFileBackend implements BoardBackend {
     const out: BoardMetadata[] = [];
 
     for (const filePath of files) {
-      const archive = await readArchive(filePath);
+      const archive = await readArchive(filePath, false);
       const rel = this.relativeName(filePath);
       for (let i = 0; i < archive.boards.length; i++) {
         const b = archive.boards[i];
@@ -202,10 +202,17 @@ export class InkboardFileBackend implements BoardBackend {
 
     return this.withWriteLock(targetFile, async () => {
       let archive: ParsedArchive;
-      if (this.isFile || files.length > 0) {
-        archive = await readArchive(targetFile);
-      } else {
-        archive = { filePath: targetFile, boards: [] };
+      try {
+        archive = await readArchive(targetFile, true);
+      } catch (err) {
+        if (
+          !this.isFile
+          && (err as NodeJS.ErrnoException)?.code === "ENOENT"
+        ) {
+          archive = { filePath: targetFile, boards: [] };
+        } else {
+          throw err;
+        }
       }
 
       const now = Date.now();
@@ -288,7 +295,7 @@ export class InkboardFileBackend implements BoardBackend {
   ): Promise<T> {
     const filePath = await this.resolveBoardFilePath(boardId);
     return this.withWriteLock(filePath, async () => {
-      const { archive, board } = await this.loadBoard(boardId);
+      const { archive, board } = await this.loadBoard(boardId, true);
       const doc = new BoardDoc(board.update);
       try {
         const result = fn(doc);
@@ -343,7 +350,10 @@ export class InkboardFileBackend implements BoardBackend {
       : resolveSandboxedPath(this.rootPath, rel);
   }
 
-  private async loadBoard(boardId: string): Promise<{
+  private async loadBoard(
+    boardId: string,
+    includeAssets = false,
+  ): Promise<{
     archive: ParsedArchive;
     rel: string;
     board: ParsedArchiveBoard & { index: number; };
@@ -351,7 +361,7 @@ export class InkboardFileBackend implements BoardBackend {
     const { rel, index } = parseBoardId(boardId);
     const filePath = await this.resolveBoardFilePath(boardId);
 
-    const archive = await readArchive(filePath);
+    const archive = await readArchive(filePath, includeAssets);
     const found = archive.boards[index];
     if (!found) {
       throw new Error(`Board index ${index} not found in "${rel}".`);
@@ -387,7 +397,10 @@ function encodeBoardId(relFile: string, index: number): string {
   return `${relFile}#${index}`;
 }
 
-async function readArchive(filePath: string): Promise<ParsedArchive> {
+async function readArchive(
+  filePath: string,
+  includeAssets = true,
+): Promise<ParsedArchive> {
   const buf = await readFile(filePath);
   if (
     buf.byteLength < PREAMBLE_BYTES
@@ -432,13 +445,15 @@ async function readArchive(filePath: string): Promise<ParsedArchive> {
   const boards: ParsedArchiveBoard[] = [];
   for (let i = 0; i < header.boards.length; i++) {
     const b = header.boards[i];
-    const update = new Uint8Array(buf.subarray(offset, offset + b.updateSize));
+    const update = buf.subarray(offset, offset + b.updateSize);
     offset += b.updateSize;
     const assets: { meta: BackupAssetMeta; data: Uint8Array; }[] = [];
     for (const a of b.assets) {
-      const data = new Uint8Array(buf.subarray(offset, offset + a.size));
+      if (includeAssets) {
+        const data = buf.subarray(offset, offset + a.size);
+        assets.push({ meta: a, data });
+      }
       offset += a.size;
-      assets.push({ meta: a, data });
     }
     boards.push({
       id: b.id ?? String(i),

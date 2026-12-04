@@ -22,8 +22,10 @@ import {
   type PenTool,
   type StrokeObject,
   type StrokePoint,
+  type TableObject,
   type TextAlign,
   type TextObject,
+  type TextRun,
 } from "./schema.js";
 
 export function newId(length = 12): string {
@@ -35,6 +37,7 @@ export interface ObjectCounts {
   strokes: number;
   text: number;
   images: number;
+  tables?: number;
 }
 
 export interface StrokeSummary {
@@ -49,7 +52,11 @@ export interface StrokeSummary {
   points?: number[];
 }
 
-export type CanvasObjectView = StrokeSummary | ImageObject | TextObject;
+export type CanvasObjectView =
+  | StrokeSummary
+  | ImageObject
+  | TextObject
+  | TableObject;
 
 export interface BoardSummaryData {
   background: string;
@@ -58,11 +65,12 @@ export interface BoardSummaryData {
   pdfDocuments: PDFDocumentMetadata[];
   textBoxes: (TextObject & { bounds: Bounds; })[];
   images: (ImageObject & { bounds: Bounds; })[];
+  tables: (TableObject & { bounds: Bounds; })[];
   strokes: StrokeSummary[];
 }
 
 export interface QueryObjectsFilter {
-  type?: "stroke" | "image" | "text";
+  type?: "stroke" | "image" | "text" | "table";
   bounds?: { x: number; y: number; width: number; height: number; };
   textQuery?: string;
   includeStrokePoints?: boolean;
@@ -156,12 +164,21 @@ export class BoardDoc {
     let strokes = 0;
     let text = 0;
     let images = 0;
-    for (const o of this.getAllObjects()) {
-      if (o.type === "stroke") strokes++;
-      else if (o.type === "text") text++;
-      else if (o.type === "image") images++;
-    }
-    return { total: strokes + text + images, strokes, text, images };
+    let tables = 0;
+    this.objects.forEach((m) => {
+      const type = m.get("type");
+      if (type === "stroke") strokes++;
+      else if (type === "text") text++;
+      else if (type === "image" || type === "pdf-page") images++;
+      else if (type === "table") tables++;
+    });
+    return {
+      total: strokes + text + images + tables,
+      strokes,
+      text,
+      images,
+      tables,
+    };
   }
 
   getSummary(includeStrokePoints = false): BoardSummaryData {
@@ -170,6 +187,7 @@ export class BoardDoc {
     const contentBounds = unionBounds(all.map(transformedBounds));
     const textBoxes: (TextObject & { bounds: Bounds; })[] = [];
     const images: (ImageObject & { bounds: Bounds; })[] = [];
+    const tables: (TableObject & { bounds: Bounds; })[] = [];
     const strokes: StrokeSummary[] = [];
 
     for (const o of all) {
@@ -184,6 +202,11 @@ export class BoardDoc {
           ...o,
           bounds: transformedBounds(o),
         });
+      } else if (o.type === "table") {
+        tables.push({
+          ...o,
+          bounds: transformedBounds(o),
+        });
       } else if (o.type === "stroke") {
         strokes.push(summarizeStroke(o, includeStrokePoints));
       }
@@ -193,14 +216,17 @@ export class BoardDoc {
       background,
       contentBounds,
       objectCounts: {
-        total: all.length,
+        total: strokes.length + textBoxes.length + images.length
+          + tables.length,
         strokes: strokes.length,
         text: textBoxes.length,
         images: images.length,
+        tables: tables.length,
       },
       pdfDocuments: this.getPDFDocuments(),
       textBoxes,
       images,
+      tables,
       strokes,
     };
   }
@@ -424,9 +450,51 @@ export function summarizeStroke(
   return summary;
 }
 
+function runsFromDelta(
+  delta: Array<{ insert?: unknown; attributes?: Record<string, unknown>; }>,
+): TextRun[] | undefined {
+  const runs: TextRun[] = [];
+  let hasAnyFormat = false;
+  for (const op of delta) {
+    if (typeof op.insert !== "string" || op.insert.length === 0) continue;
+    const bold = Boolean(op.attributes?.bold);
+    const italic = Boolean(op.attributes?.italic);
+    const underline = Boolean(op.attributes?.underline);
+    if (bold || italic || underline) hasAnyFormat = true;
+    const prev = runs[runs.length - 1];
+    if (
+      prev
+      && Boolean(prev.bold) === bold
+      && Boolean(prev.italic) === italic
+      && Boolean(prev.underline) === underline
+    ) {
+      prev.text += op.insert;
+    } else {
+      const run: TextRun = { text: op.insert };
+      if (bold) run.bold = true;
+      if (italic) run.italic = true;
+      if (underline) run.underline = true;
+      runs.push(run);
+    }
+  }
+  return hasAnyFormat ? runs : undefined;
+}
+
 function toCanvasObject(m: Y.Map<unknown>): CanvasObject {
   const o = m.toJSON();
   if (o.type === "pdf-page") o.type = "image";
+  if (o.type === "text") {
+    const yt = m.get("text");
+    if (yt instanceof Y.Text) {
+      const runs = runsFromDelta(
+        yt.toDelta() as Array<{
+          insert?: unknown;
+          attributes?: Record<string, unknown>;
+        }>,
+      );
+      if (runs) o.runs = runs;
+    }
+  }
   return o as CanvasObject;
 }
 

@@ -13,7 +13,6 @@ export const BULLET_PREFIX = "• ";
 export const BULLET_MARKERS = ["• ", "◦ ", "▪ "] as const;
 export const INDENT_UNIT = "  ";
 export const MAX_LIST_DEPTH = 4;
-export const NUMBERED_PREFIX_RE = /^(\d+)\.\s/;
 const LIST_LINE_RE = /^( *)([•◦▪] |\d+\.\s)/;
 
 /** Return the bullet marker (`• `, `◦ `, `▪ `) for a given nesting depth. */
@@ -59,11 +58,6 @@ export function isNumberedLine(line: string): boolean {
   return parseListLine(line)?.kind === "numbered";
 }
 
-/** Return the full list prefix including leading indentation, or null if plain text. */
-export function listPrefix(line: string): string | null {
-  return parseListLine(line)?.fullPrefix ?? null;
-}
-
 /** True when every non-empty line in `text` is a bullet item. */
 export function isAllBulleted(text: string): boolean {
   const nonEmpty = text.split("\n").filter((l) => l.length > 0);
@@ -90,6 +84,7 @@ export function renumberListsRange(
   let nextStart = selectionStart;
   let nextEnd = selectionEnd;
   let offset = 0;
+  let cumDelta = 0;
   const counters = new Map<number, number>();
   const out = lines.slice();
 
@@ -115,12 +110,14 @@ export function renumberListsRange(
         out[i] = parsed.indent + expected + parsed.rest;
         const delta = expected.length - parsed.marker.length;
         const markerPos = offset + parsed.indent.length;
+        const shiftedMarkerPos = markerPos + cumDelta;
         if (selectionStart > markerPos) {
-          nextStart = Math.max(markerPos, nextStart + delta);
+          nextStart = Math.max(shiftedMarkerPos, nextStart + delta);
         }
         if (selectionEnd > markerPos) {
-          nextEnd = Math.max(markerPos, nextEnd + delta);
+          nextEnd = Math.max(shiftedMarkerPos, nextEnd + delta);
         }
+        cumDelta += delta;
       }
     } else {
       // A bullet item at this depth breaks a numbered run at the same depth.
@@ -130,10 +127,11 @@ export function renumberListsRange(
     offset += line.length + 1;
   }
 
+  const joined = out.join("\n");
   return {
-    text: out.join("\n"),
-    selectionStart: nextStart,
-    selectionEnd: nextEnd,
+    text: joined,
+    selectionStart: Math.max(0, Math.min(nextStart, joined.length)),
+    selectionEnd: Math.max(0, Math.min(nextEnd, joined.length)),
   };
 }
 
@@ -180,12 +178,8 @@ function lineRange(
   return { lines, lineStarts, firstIdx, lastIdx, start, end };
 }
 
-/**
- * Toggle bullet prefixes on all lines touched by `[selectionStart, selectionEnd]`
- * (or every line when no range is given). Preserves nesting indentation and
- * converts numbered prefixes cleanly.
- */
-export function toggleBulletList(
+function toggleListKind(
+  kind: "bullet" | "numbered",
   text: string,
   selectionStart?: number,
   selectionEnd?: number,
@@ -196,39 +190,58 @@ export function toggleBulletList(
     selectionEnd,
   );
 
+  const matchesKind = kind === "bullet" ? isBulletLine : isNumberedLine;
   const targetLines = lines.slice(firstIdx, lastIdx + 1);
   const nonEmpty = targetLines.filter((l) => l.length > 0);
   const removing = nonEmpty.length > 0
-    ? nonEmpty.every(isBulletLine)
-    : targetLines.every(isBulletLine);
+    ? nonEmpty.every(matchesKind)
+    : targetLines.every(matchesKind);
 
   let nextStart = start;
   let nextEnd = end;
+  let cumDelta = 0;
   const out = lines.slice();
 
   for (let i = firstIdx; i <= lastIdx; i++) {
     const ls = lineStarts[i];
+    const shiftedLs = ls + cumDelta;
     const parsed = parseListLine(out[i]);
     const indent = parsed?.indent ?? "";
     const depth = parsed?.depth ?? 0;
     const replacement = removing
       ? ""
-      : `${indent}${bulletMarkerForDepth(depth)}`;
+      : kind === "bullet"
+      ? `${indent}${bulletMarkerForDepth(depth)}`
+      : `${indent}1. `;
     const oldLen = parsed ? parsed.fullPrefix.length : 0;
     if ((parsed?.fullPrefix ?? "") === replacement) continue;
     out[i] = replacement + out[i].slice(oldLen);
     const delta = replacement.length - oldLen;
     if (i === firstIdx) {
-      nextStart = Math.max(ls, nextStart + delta);
-    } else if (ls < nextStart) {
+      nextStart = Math.max(shiftedLs, nextStart + delta);
+    } else if (ls < start) {
       nextStart += delta;
     }
     if (ls <= end) {
-      nextEnd = Math.max(ls, nextEnd + delta);
+      nextEnd = Math.max(shiftedLs, nextEnd + delta);
     }
+    cumDelta += delta;
   }
 
   return renumberListsRange(out.join("\n"), nextStart, nextEnd);
+}
+
+/**
+ * Toggle bullet prefixes on all lines touched by `[selectionStart, selectionEnd]`
+ * (or every line when no range is given). Preserves nesting indentation and
+ * converts numbered prefixes cleanly.
+ */
+export function toggleBulletList(
+  text: string,
+  selectionStart?: number,
+  selectionEnd?: number,
+): { text: string; selectionStart: number; selectionEnd: number; } {
+  return toggleListKind("bullet", text, selectionStart, selectionEnd);
 }
 
 /**
@@ -241,41 +254,55 @@ export function toggleNumberedList(
   selectionStart?: number,
   selectionEnd?: number,
 ): { text: string; selectionStart: number; selectionEnd: number; } {
-  const { lines, lineStarts, firstIdx, lastIdx, start, end } = lineRange(
-    text,
-    selectionStart,
-    selectionEnd,
-  );
+  return toggleListKind("numbered", text, selectionStart, selectionEnd);
+}
 
-  const targetLines = lines.slice(firstIdx, lastIdx + 1);
-  const nonEmpty = targetLines.filter((l) => l.length > 0);
-  const removing = nonEmpty.length > 0
-    ? nonEmpty.every(isNumberedLine)
-    : targetLines.every(isNumberedLine);
-
-  let nextStart = start;
-  let nextEnd = end;
-  const out = lines.slice();
-
-  for (let i = firstIdx; i <= lastIdx; i++) {
-    const ls = lineStarts[i];
-    const parsed = parseListLine(out[i]);
-    const replacement = removing ? "" : `${parsed?.indent ?? ""}1. `;
-    const oldLen = parsed ? parsed.fullPrefix.length : 0;
-    if ((parsed?.fullPrefix ?? "") === replacement) continue;
-    out[i] = replacement + out[i].slice(oldLen);
-    const delta = replacement.length - oldLen;
-    if (i === firstIdx) {
-      nextStart = Math.max(ls, nextStart + delta);
-    } else if (ls < nextStart) {
-      nextStart += delta;
-    }
-    if (ls <= end) {
-      nextEnd = Math.max(ls, nextEnd + delta);
-    }
+/**
+ * Apply a line-by-line prefix transformation (`prev` -> `next`, same number of
+ * lines) directly onto a `Y.Text`-like handle so inline formatting attributes
+ * on the line bodies are preserved.
+ */
+export function applyLinePrefixDiff(
+  ytext: {
+    delete(index: number, length: number): void;
+    insert(
+      index: number,
+      text: string,
+      attributes?: Record<string, unknown>,
+    ): void;
+  },
+  prev: string,
+  next: string,
+): void {
+  if (prev === next) return;
+  const prevLines = prev.split("\n");
+  const nextLines = next.split("\n");
+  if (prevLines.length !== nextLines.length) {
+    if (prev.length > 0) ytext.delete(0, prev.length);
+    if (next.length > 0) ytext.insert(0, next);
+    return;
   }
-
-  return renumberListsRange(out.join("\n"), nextStart, nextEnd);
+  const plain = { bold: null, italic: null, underline: null };
+  let offset = 0;
+  for (let i = 0; i < prevLines.length; i++) {
+    const a = prevLines[i];
+    const b = nextLines[i];
+    if (a !== b) {
+      let suffix = 0;
+      const maxSuffix = Math.min(a.length, b.length);
+      while (
+        suffix < maxSuffix
+        && a[a.length - 1 - suffix] === b[b.length - 1 - suffix]
+      ) {
+        suffix++;
+      }
+      const delLen = a.length - suffix;
+      const insStr = b.slice(0, b.length - suffix);
+      if (delLen > 0) ytext.delete(offset, delLen);
+      if (insStr.length > 0) ytext.insert(offset, insStr, plain);
+    }
+    offset += b.length + 1;
+  }
 }
 
 /**
@@ -302,12 +329,14 @@ export function handleListTab(
 
   let nextStart = start;
   let nextEnd = end;
+  let cumDelta = 0;
   const out = lines.slice();
 
   for (let i = firstIdx; i <= lastIdx; i++) {
     const parsed = parseListLine(out[i]);
     if (!parsed) continue;
     const ls = lineStarts[i];
+    const shiftedLs = ls + cumDelta;
     let delta = 0;
     if (shiftKey) {
       if (parsed.indent.length > 0) {
@@ -333,13 +362,14 @@ export function handleListTab(
     }
     if (delta !== 0) {
       if (i === firstIdx) {
-        nextStart = Math.max(ls, nextStart + delta);
-      } else if (ls < nextStart) {
+        nextStart = Math.max(shiftedLs, nextStart + delta);
+      } else if (ls < start) {
         nextStart += delta;
       }
       if (ls <= end) {
-        nextEnd = Math.max(ls, nextEnd + delta);
+        nextEnd = Math.max(shiftedLs, nextEnd + delta);
       }
+      cumDelta += delta;
     }
   }
 

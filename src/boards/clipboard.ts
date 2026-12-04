@@ -27,7 +27,9 @@ export function hasClipboard(): boolean {
 }
 
 export function copyToClipboard(boardId: string, objects: CanvasObject[]) {
-  clip = { boardId, objects, assets: snapshotAssets(objects) };
+  const assets = snapshotAssets(objects);
+  assets.catch(() => {});
+  clip = { boardId, objects, assets };
 }
 
 /**

@@ -14,11 +14,7 @@ import {
   rgb,
 } from "pdf-lib";
 import { fullImageLocalRect } from "../canvas/imageCrop";
-import {
-  hasVaryingPressure,
-  strokeAlpha,
-  strokeOutline,
-} from "../canvas/strokeGeometry";
+import { strokeAlpha, strokeOutline } from "../canvas/strokeGeometry";
 import {
   cellIndex,
   TABLE_CELL_PAD_X,
@@ -210,12 +206,7 @@ async function drawImage(
 
 function drawStroke(page: PDFPage, stroke: StrokeObject, g: PageGeometry) {
   const points = unpackPoints(stroke.points);
-  const outline = strokeOutline(
-    points,
-    stroke.tool,
-    stroke.width,
-    stroke.tool !== "highlighter" && hasVaryingPressure(points),
-  );
+  const outline = strokeOutline(points, stroke.tool, stroke.width);
   if (outline.length < 3) return;
   const anchor = svgAnchor(g);
   page.drawSvgPath(outlineToSvgPath(outline, g), {
@@ -307,28 +298,58 @@ async function drawTable(
   }
 
   // Cell text
-  const font = await resources.font(table.fontFamily);
+  const regularFont = await resources.font(table.fontFamily);
+  const boldFont = table.headerRow
+    ? await resources.font(table.fontFamily, { bold: true })
+    : regularFont;
   const size = table.fontSize * g.scale;
+  const lineHeight = table.fontSize * 1.3;
   const textColor = pdfColor(table.color);
   let cy = table.y;
   for (let r = 0; r < table.rows; r++) {
     const rh = table.rowHeights[r] ?? 44;
+    const cellFont = table.headerRow && r === 0 ? boldFont : regularFont;
     let cx = table.x;
     for (let c = 0; c < table.cols; c++) {
       const cw = table.colWidths[c] ?? 140;
       const raw = table.cells[cellIndex(table.cols, r, c)] ?? "";
       if (raw !== "") {
-        const firstLine = raw.split("\n")[0];
-        const baselineY = cy + rh / 2 + table.fontSize * 0.32;
-        const pos = mapPt(cx + TABLE_CELL_PAD_X, baselineY);
-        page.drawText(safeText(font, firstLine), {
-          x: pos.x,
-          y: pos.y,
-          size,
-          font,
-          color: textColor,
-          rotate: pdfRotation(angle),
-        });
+        const p0 = mapPt(cx + 2, cy + 2);
+        const p1 = mapPt(cx + cw - 2, cy + 2);
+        const p2 = mapPt(cx + cw - 2, cy + rh - 2);
+        const p3 = mapPt(cx + 2, cy + rh - 2);
+        page.pushOperators(
+          pushGraphicsState(),
+          moveTo(p0.x, p0.y),
+          lineTo(p1.x, p1.y),
+          lineTo(p2.x, p2.y),
+          lineTo(p3.x, p3.y),
+          clip(),
+          endPath(),
+        );
+        const lines = raw.split("\n");
+        const totalTextH = lines.length * lineHeight;
+        const startY = lines.length === 1
+          ? cy + rh / 2 + table.fontSize * 0.32
+          : cy
+            + Math.max(
+              8 + table.fontSize,
+              (rh - totalTextH) / 2 + table.fontSize,
+            );
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i];
+          if (line === "") continue;
+          const pos = mapPt(cx + TABLE_CELL_PAD_X, startY + i * lineHeight);
+          page.drawText(safeText(cellFont, line), {
+            x: pos.x,
+            y: pos.y,
+            size,
+            font: cellFont,
+            color: textColor,
+            rotate: pdfRotation(angle),
+          });
+        }
+        page.pushOperators(popGraphicsState());
       }
       cx += cw;
     }

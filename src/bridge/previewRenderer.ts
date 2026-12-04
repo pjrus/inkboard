@@ -1,13 +1,11 @@
-import {
-  hasVaryingPressure,
-  strokeAlpha,
-  strokeOutline,
-} from "../canvas/strokeGeometry";
+import { strokeAlpha, strokeOutline } from "../canvas/strokeGeometry";
+import { cellIndex, tableHeight, tableWidth } from "../canvas/tableGeometry";
 import { objectCenter } from "../canvas/transform";
 import type { CanvasDocument } from "../document/crdt";
 import {
   type ImageObject,
   type StrokeObject,
+  type TableObject,
   type TextObject,
   unpackPoints,
 } from "../document/schema";
@@ -18,6 +16,7 @@ import {
 } from "../export/exportBounds";
 import { getDB } from "../storage/db";
 import { canvasFont } from "../text/fonts";
+import { mapLineOffsets, sliceRuns } from "../text/textFormatting";
 import { measureText } from "../text/textMeasure";
 
 export interface BoardPreviewResult {
@@ -69,10 +68,12 @@ export async function renderBoardPreview(
 
   const images: ImageObject[] = [];
   const strokes: StrokeObject[] = [];
+  const tables: TableObject[] = [];
   const texts: TextObject[] = [];
   for (const o of all) {
     if (o.type === "image") images.push(o);
     else if (o.type === "stroke") strokes.push(o);
+    else if (o.type === "table") tables.push(o);
     else if (o.type === "text") texts.push(o);
   }
   images.sort(
@@ -80,6 +81,7 @@ export async function renderBoardPreview(
       a.createdAt - b.createdAt || (a.pageNumber ?? 0) - (b.pageNumber ?? 0),
   );
   strokes.sort((a, b) => a.createdAt - b.createdAt);
+  tables.sort((a, b) => a.createdAt - b.createdAt);
   texts.sort((a, b) => a.createdAt - b.createdAt);
 
   for (const img of images) {
@@ -87,6 +89,9 @@ export async function renderBoardPreview(
   }
   for (const stroke of strokes) {
     drawStroke(ctx, stroke);
+  }
+  for (const table of tables) {
+    drawTable(ctx, table);
   }
   for (const text of texts) {
     drawText(ctx, text);
@@ -151,12 +156,7 @@ function drawStroke(
   stroke: StrokeObject,
 ): void {
   const pts = unpackPoints(stroke.points);
-  const outline = strokeOutline(
-    pts,
-    stroke.tool,
-    stroke.width,
-    stroke.tool === "pen" && hasVaryingPressure(pts),
-  );
+  const outline = strokeOutline(pts, stroke.tool, stroke.width);
   if (outline.length === 0) return;
 
   ctx.save();
@@ -174,6 +174,89 @@ function drawStroke(
     ctx.globalCompositeOperation = "multiply";
   }
   ctx.fill();
+  ctx.restore();
+}
+
+function drawTable(ctx: CanvasRenderingContext2D, table: TableObject): void {
+  const totalW = tableWidth(table);
+  const totalH = tableHeight(table);
+  const angle = table.rotation ?? 0;
+  const c = objectCenter(table);
+
+  ctx.save();
+  if (angle !== 0) {
+    ctx.translate(c.x, c.y);
+    ctx.rotate(angle);
+    ctx.translate(-c.x, -c.y);
+  }
+
+  if (table.headerRow && table.rowHeights.length > 0) {
+    ctx.fillStyle = table.headerBackground ?? "rgba(128,128,128,0.12)";
+    ctx.fillRect(table.x, table.y, totalW, table.rowHeights[0]);
+  }
+
+  ctx.strokeStyle = table.borderColor ?? table.color;
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(table.x, table.y, totalW, totalH);
+
+  let cx = table.x;
+  for (let col = 0; col < table.colWidths.length - 1; col++) {
+    cx += table.colWidths[col];
+    ctx.beginPath();
+    ctx.moveTo(cx, table.y);
+    ctx.lineTo(cx, table.y + totalH);
+    ctx.stroke();
+  }
+  let ry = table.y;
+  for (let row = 0; row < table.rowHeights.length - 1; row++) {
+    ry += table.rowHeights[row];
+    ctx.beginPath();
+    ctx.moveTo(table.x, ry);
+    ctx.lineTo(table.x + totalW, ry);
+    ctx.stroke();
+  }
+
+  const padX = 8;
+  const lineHeight = table.fontSize * 1.3;
+  ctx.fillStyle = table.color;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+  let cellY = table.y;
+  for (let r = 0; r < table.rows; r++) {
+    const rh = table.rowHeights[r] ?? 36;
+    let cellX = table.x;
+    for (let col = 0; col < table.cols; col++) {
+      const cw = table.colWidths[col] ?? 120;
+      const raw = table.cells[cellIndex(table.cols, r, col)] ?? "";
+      if (raw) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(
+          cellX + 2,
+          cellY + 2,
+          Math.max(0, cw - 4),
+          Math.max(0, rh - 4),
+        );
+        ctx.clip();
+        ctx.font = canvasFont(
+          table.fontFamily,
+          table.fontSize,
+          table.headerRow && r === 0 ? { bold: true } : undefined,
+        );
+        const lines = raw.split("\n");
+        for (let i = 0; i < lines.length; i++) {
+          ctx.fillText(
+            lines[i],
+            cellX + padX,
+            cellY + 8 + table.fontSize + i * lineHeight,
+          );
+        }
+        ctx.restore();
+      }
+      cellX += cw;
+    }
+    cellY += rh;
+  }
   ctx.restore();
 }
 
@@ -196,9 +279,41 @@ function drawText(ctx: CanvasRenderingContext2D, text: TextObject): void {
   ctx.font = canvasFont(text.fontFamily, text.fontSize);
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
-  for (const line of layout.lines) {
-    if (line.text !== "") {
-      ctx.fillText(line.text, text.x + line.x, text.y + line.baseline);
+
+  const runs = text.runs;
+  const lineOffsets = runs && runs.length > 0
+    ? mapLineOffsets(text.text, layout.lines.map((l) => l.text))
+    : null;
+
+  for (let i = 0; i < layout.lines.length; i++) {
+    const line = layout.lines[i];
+    if (line.text === "") continue;
+    const baseY = text.y + line.baseline;
+    if (!runs || !lineOffsets) {
+      ctx.fillText(line.text, text.x + line.x, baseY);
+      continue;
+    }
+    const lineRuns = sliceRuns(runs, lineOffsets[i], line.text.length);
+    let drawX = text.x + line.x;
+    for (const run of lineRuns) {
+      ctx.font = canvasFont(text.fontFamily, text.fontSize, {
+        bold: run.bold,
+        italic: run.italic,
+      });
+      ctx.fillText(run.text, drawX, baseY);
+      const w = ctx.measureText(run.text).width;
+      if (run.underline) {
+        ctx.save();
+        ctx.strokeStyle = text.color;
+        ctx.lineWidth = Math.max(1, text.fontSize * 0.06);
+        const uy = baseY + Math.max(1.5, text.fontSize * 0.12);
+        ctx.beginPath();
+        ctx.moveTo(drawX, uy);
+        ctx.lineTo(drawX + w, uy);
+        ctx.stroke();
+        ctx.restore();
+      }
+      drawX += w;
     }
   }
   ctx.restore();

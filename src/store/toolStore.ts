@@ -125,9 +125,6 @@ interface ToolState extends ToolPreferences {
   /** Active inline formatting across the currently highlighted text range. */
   activeTextFormat: InlineFormatState;
   setActiveTextFormat: (fmt: InlineFormatState) => void;
-  /** Whether newly created text boxes start with a bullet or numbered list item. */
-  textListMode: "none" | "bullet" | "numbered";
-  setTextListMode: (mode: "none" | "bullet" | "numbered") => void;
   /** Active table cell editor target, if any. */
   editingTableCell: { tableId: string; row: number; col: number; } | null;
   setEditingTableCell: (
@@ -243,8 +240,6 @@ export const useToolStore = create<ToolState>((set, get) => ({
   setHasTextSelection: (hasTextSelection) => set({ hasTextSelection }),
   activeTextFormat: EMPTY_FORMAT,
   setActiveTextFormat: (activeTextFormat) => set({ activeTextFormat }),
-  textListMode: "none",
-  setTextListMode: (textListMode) => set({ textListMode }),
   editingTableCell: null,
   setEditingTableCell: (editingTableCell) => set({ editingTableCell }),
   croppingImageId: null,

@@ -37,7 +37,7 @@ export interface BridgeMethodMap {
   };
   apply_yjs_update: {
     params: { boardId: string; updateBase64: string; };
-    result: { stateUpdateBase64: string; updatedAt: number; };
+    result: { updatedAt: number; };
   };
   export_board_pdf: {
     params: { boardId: string; };

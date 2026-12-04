@@ -150,8 +150,8 @@ export function createInkboardMcpServer(
       cacheHint: PRIVATE_DYNAMIC_CACHE,
     },
     async (uri, variables) => {
-      const boardId = decodeURIComponent(String(variables.boardId ?? ""));
       try {
+        const boardId = decodeURIComponent(String(variables.boardId ?? ""));
         const summary = await backend.getBoardSummary(boardId);
         return {
           contents: [
@@ -181,10 +181,12 @@ export function createInkboardMcpServer(
       cacheHint: PRIVATE_DYNAMIC_CACHE,
     },
     async (uri, variables) => {
-      const boardId = decodeURIComponent(String(variables.boardId ?? ""));
-      const objectId = decodeURIComponent(String(variables.objectId ?? ""));
+      let boardId: string;
+      let objectId: string;
       let object;
       try {
+        boardId = decodeURIComponent(String(variables.boardId ?? ""));
+        objectId = decodeURIComponent(String(variables.objectId ?? ""));
         object = await backend.getObject(boardId, objectId);
       } catch (err) {
         throw toResourceProtocolError(uri, err);
@@ -219,8 +221,8 @@ export function createInkboardMcpServer(
       cacheHint: PRIVATE_DYNAMIC_CACHE,
     },
     async (uri, variables) => {
-      const boardId = decodeURIComponent(String(variables.boardId ?? ""));
       try {
+        const boardId = decodeURIComponent(String(variables.boardId ?? ""));
         const preview = await backend.exportBoardPreview(boardId);
         return {
           contents: [

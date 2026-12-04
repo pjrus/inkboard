@@ -23,6 +23,7 @@ export interface BoardObjectCounts {
   strokes: number;
   text: number;
   images: number;
+  tables?: number;
 }
 
 export interface BoardRecord {

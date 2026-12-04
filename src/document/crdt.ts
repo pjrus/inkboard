@@ -118,16 +118,25 @@ export class CanvasDocument {
     strokes: number;
     text: number;
     images: number;
+    tables: number;
   } {
     let strokes = 0;
     let text = 0;
     let images = 0;
+    let tables = 0;
     for (const o of this.cache.values()) {
       if (o.type === "stroke") strokes++;
       else if (o.type === "text") text++;
       else if (o.type === "image") images++;
+      else if (o.type === "table") tables++;
     }
-    return { total: strokes + text + images, strokes, text, images };
+    return {
+      total: strokes + text + images + tables,
+      strokes,
+      text,
+      images,
+      tables,
+    };
   }
 
   onChange(listener: ObjectListener): () => void {

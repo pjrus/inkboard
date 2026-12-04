@@ -429,6 +429,9 @@ export function BoardView({ boardId, onBack }: Props) {
         void inspected.pdf.destroy();
         return;
       }
+      if (pendingImportRef.current) {
+        void pendingImportRef.current.inspected.pdf.destroy();
+      }
       setPendingImport({ file, inspected });
     } catch (err) {
       console.error(err);
@@ -709,7 +712,12 @@ export function BoardView({ boardId, onBack }: Props) {
         <button
           type="button"
           className="btn btn-ghost"
-          onClick={onBack}
+          onClick={async () => {
+            await sessionRef.current?.close(
+              handlesRef.current?.renderer.getViewport(),
+            );
+            onBack();
+          }}
           aria-label="Back to boards"
         >
           &larr; Boards

@@ -15,6 +15,7 @@ import {
   runsFromDelta,
 } from "../text/textFormatting";
 import {
+  applyLinePrefixDiff,
   handleBulletInput,
   handleListBackspace,
   handleListEnter,
@@ -209,10 +210,11 @@ export function TextEditorOverlay({
       const area = areaRef.current;
       const ytext = doc.getTextHandle(objectId);
       if (!area || !ytext) return;
-      const res = fn(area.value, area.selectionStart, area.selectionEnd);
-      if (res.text === area.value) return;
+      const prev = area.value;
+      const res = fn(prev, area.selectionStart, area.selectionEnd);
+      if (res.text === prev) return;
       area.value = res.text;
-      spliceText(doc, objectId, ytext, res.text);
+      doc.editText(objectId, (t) => applyLinePrefixDiff(t, prev, res.text));
       area.focus({ preventScroll: true });
       area.setSelectionRange(res.selectionStart, res.selectionEnd);
       force((n) => n + 1);
@@ -338,8 +340,9 @@ export function TextEditorOverlay({
           const ytext = doc.getTextHandle(objectId);
           if (!area || !ytext) return;
           if (e.key === "Tab") {
+            const prev = area.value;
             const next = handleListTab(
-              area.value,
+              prev,
               area.selectionStart,
               area.selectionEnd,
               e.shiftKey,
@@ -347,9 +350,12 @@ export function TextEditorOverlay({
             if (next) {
               e.preventDefault();
               area.value = next.text;
-              spliceText(doc, objectId, ytext, next.text);
+              doc.editText(objectId, (t) =>
+                applyLinePrefixDiff(t, prev, next.text));
               area.setSelectionRange(next.selectionStart, next.selectionEnd);
-              force((n) => n + 1);
+              force((n) =>
+                n + 1
+              );
             }
             return;
           }

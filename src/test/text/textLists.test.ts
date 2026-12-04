@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import * as Y from "yjs";
 import { layoutText } from "../../text/textLayout";
 import {
+  applyLinePrefixDiff,
   BULLET_PREFIX,
   bulletMarkerForDepth,
   handleBulletBackspace,
@@ -226,5 +228,44 @@ describe("nested lists with Tab and Shift+Tab", () => {
     expect(layout.lines[0].text.startsWith("◦ ")).toBe(true);
     expect(layout.lines[0].x).toBe(measure("  "));
     expect(layout.lines[1].x).toBe(measure("  ◦ "));
+  });
+
+  it("keeps multi-line toggle and outdent selection ranges within bounds", () => {
+    const toggledOff = toggleBulletList("• a\n• b\n• c", 0, 11);
+    expect(toggledOff.text).toBe("a\nb\nc");
+    expect(toggledOff.selectionStart).toBe(0);
+    expect(toggledOff.selectionEnd).toBe(toggledOff.text.length);
+
+    const outdented = handleListTab("  ◦ a\n  ◦ b\n  ◦ c", 0, 17, true)!;
+    expect(outdented.text).toBe("• a\n• b\n• c");
+    expect(outdented.selectionStart).toBe(0);
+    expect(outdented.selectionEnd).toBe(outdented.text.length);
+  });
+
+  it("preserves Y.Text inline formatting when toggling lists via applyLinePrefixDiff", () => {
+    const ydoc = new Y.Doc();
+    const ytext = ydoc.getText("t");
+    ytext.insert(0, "Alpha", { bold: true });
+    ytext.insert(5, "\n", { bold: null });
+    ytext.insert(6, "Beta", { italic: true });
+
+    const prev = ytext.toString();
+    const next = toggleBulletList(prev).text;
+    applyLinePrefixDiff(ytext, prev, next);
+
+    expect(ytext.toString()).toBe("• Alpha\n• Beta");
+    const delta = ytext.toDelta() as Array<{
+      insert: string;
+      attributes?: Record<string, unknown>;
+    }>;
+    expect(
+      delta.some((op) => op.insert === "Alpha" && op.attributes?.bold === true),
+    ).toBe(true);
+    expect(
+      delta.some((op) =>
+        op.insert === "Beta" && op.attributes?.italic === true
+      ),
+    ).toBe(true);
+    ydoc.destroy();
   });
 });

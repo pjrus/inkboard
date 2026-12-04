@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { CanvasDocument } from "../document/crdt";
 import type { Viewport } from "../document/schema";
 import { useToolStore } from "../store/toolStore";
@@ -41,6 +41,7 @@ export function CanvasViewport({
   const editingTextId = useToolStore((s) => s.editingTextId);
   const editingTableCell = useToolStore((s) => s.editingTableCell);
   const handlesRef = useRef<CanvasHandles | null>(null);
+  const [handles, setHandles] = useState<CanvasHandles | null>(null);
 
   useEffect(() => {
     const container = containerRef.current!;
@@ -80,7 +81,6 @@ export function CanvasViewport({
             color: s.textColor,
             textAlign: s.textAlign,
             backgroundColor: s.textBackgroundColor,
-            listMode: s.textListMode,
           };
         },
         stylusSeen: () => store.getState().stylusSeen,
@@ -135,8 +135,10 @@ export function CanvasViewport({
     ro.observe(container);
     window.addEventListener("resize", resize);
 
-    handlesRef.current = { renderer, controller };
-    onReady(handlesRef.current);
+    const nextHandles = { renderer, controller };
+    handlesRef.current = nextHandles;
+    setHandles(nextHandles);
+    onReady(nextHandles);
     store.getState().setZoom(initialViewport.scale);
 
     return () => {
@@ -147,6 +149,7 @@ export function CanvasViewport({
       store.getState().setCroppingImageId(null);
       onReady(null);
       handlesRef.current = null;
+      setHandles(null);
       ro.disconnect();
       window.removeEventListener("resize", resize);
       controller.destroy();
@@ -189,7 +192,6 @@ export function CanvasViewport({
     controller?.updateCursor();
   }, [canvasMode]);
 
-  const handles = handlesRef.current;
   return (
     <div
       ref={containerRef}

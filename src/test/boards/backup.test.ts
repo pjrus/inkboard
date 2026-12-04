@@ -137,6 +137,22 @@ describe("backup", () => {
       restoreBoards(new Blob([preamble, badHeader, new Uint8Array(32)])),
     ).rejects.toThrow("invalid");
 
+    // Oversized headerLength and null JSON headers must also be rejected cleanly.
+    const hugePreamble = new Uint8Array(12);
+    hugePreamble.set(new TextEncoder().encode("INKBOARD"));
+    new DataView(hugePreamble.buffer).setUint32(8, 0x7fffffff, true);
+    await expect(restoreBoards(new Blob([hugePreamble]))).rejects.toThrow(
+      "invalid",
+    );
+
+    const nullHeader = new TextEncoder().encode("null");
+    const nullPreamble = new Uint8Array(12);
+    nullPreamble.set(new TextEncoder().encode("INKBOARD"));
+    new DataView(nullPreamble.buffer).setUint32(8, nullHeader.byteLength, true);
+    await expect(
+      restoreBoards(new Blob([nullPreamble, nullHeader])),
+    ).rejects.toThrow("invalid");
+
     expect(await getDB().boards.count()).toBe(before);
   });
 

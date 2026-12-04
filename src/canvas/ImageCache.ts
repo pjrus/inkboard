@@ -13,6 +13,7 @@ export class ImageCache {
   private pass = 0;
   private lastPass = new Map<string, number>();
   private generation = 0;
+  private assetGen = new Map<string, number>();
 
   constructor(
     private readonly onLoaded: () => void,
@@ -34,7 +35,11 @@ export class ImageCache {
       return bitmap;
     }
     if (!this.loading.has(assetId) && !this.missing.has(assetId)) {
-      void this.load(assetId, this.generation);
+      void this.load(
+        assetId,
+        this.generation,
+        this.assetGen.get(assetId) ?? 0,
+      );
     }
     return undefined;
   }
@@ -45,24 +50,29 @@ export class ImageCache {
 
   /** Forget a "missing" verdict, e.g. after the asset has just been written. */
   invalidate(assetId: string): void {
-    this.generation++;
+    this.assetGen.set(assetId, (this.assetGen.get(assetId) ?? 0) + 1);
     this.missing.delete(assetId);
     this.entries.get(assetId)?.close();
     this.entries.delete(assetId);
     this.lastPass.delete(assetId);
   }
 
-  private async load(assetId: string, gen: number) {
+  private isStale(assetId: string, gen: number, itemGen: number): boolean {
+    return gen !== this.generation
+      || itemGen !== (this.assetGen.get(assetId) ?? 0);
+  }
+
+  private async load(assetId: string, gen: number, itemGen: number) {
     this.loading.add(assetId);
     try {
       const rec = await getDB().assets.get(assetId);
-      if (gen !== this.generation) return;
+      if (this.isStale(assetId, gen, itemGen)) return;
       if (!rec) {
         this.missing.add(assetId);
         return;
       }
       const bitmap = await createImageBitmap(rec.blob);
-      if (gen !== this.generation) {
+      if (this.isStale(assetId, gen, itemGen)) {
         bitmap.close();
         return;
       }
@@ -70,7 +80,7 @@ export class ImageCache {
       this.evict();
       this.onLoaded();
     } catch (err) {
-      if (gen !== this.generation) return;
+      if (this.isStale(assetId, gen, itemGen)) return;
       console.error("Failed to decode asset", assetId, err);
       this.missing.add(assetId);
     } finally {

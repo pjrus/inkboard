@@ -1,6 +1,7 @@
 import type { CanvasDocument } from "../document/crdt";
 import {
   type Bounds,
+  type CanvasObject,
   type ImageObject,
   type PenTool,
   type StrokeObject,
@@ -31,12 +32,7 @@ import {
 import { ImageCache } from "./ImageCache";
 import type { CropSession } from "./imageCrop";
 import { pencilFill } from "./pencilGrain";
-import {
-  hasVaryingPressure,
-  strokeAlpha,
-  strokeOutline,
-  type XY,
-} from "./strokeGeometry";
+import { strokeAlpha, strokeOutline, type XY } from "./strokeGeometry";
 import {
   cellIndex,
   TABLE_CELL_PAD_X,
@@ -165,10 +161,26 @@ export class CanvasRenderer {
     this.rebuildLists();
     this.disposers.push(
       doc.onChange((changes) => {
+        const dirtyTypes = new Set<CanvasObject["type"]>();
         for (const c of changes) {
           if (c.kind !== "add") this.pathCache.delete(c.id);
+          const obj = doc.get(c.id);
+          if (obj) {
+            dirtyTypes.add(obj.type);
+          } else {
+            // Removed object: mark whichever cached list still holds it.
+            if (this.strokes.some((o) => o.id === c.id)) {
+              dirtyTypes.add("stroke");
+            } else if (this.texts.some((o) => o.id === c.id)) {
+              dirtyTypes.add("text");
+            } else if (this.pages.some((o) => o.id === c.id)) {
+              dirtyTypes.add("image");
+            } else if (this.tables.some((o) => o.id === c.id)) {
+              dirtyTypes.add("table");
+            }
+          }
         }
-        this.rebuildLists();
+        this.rebuildLists(dirtyTypes);
         this.invalidateStatic();
       }),
       // Web fonts finishing their load changes every text metric.
@@ -438,29 +450,44 @@ export class CanvasRenderer {
 
   // ---- internals -----------------------------------------------------
 
-  private rebuildLists() {
-    const pages: ImageObject[] = [];
-    const tables: TableObject[] = [];
-    const strokes: StrokeObject[] = [];
-    const texts: TextObject[] = [];
+  private rebuildLists(dirtyTypes?: Set<CanvasObject["type"]>) {
+    const rebuildPages = !dirtyTypes || dirtyTypes.has("image");
+    const rebuildTables = !dirtyTypes || dirtyTypes.has("table");
+    const rebuildStrokes = !dirtyTypes || dirtyTypes.has("stroke");
+    const rebuildTexts = !dirtyTypes || dirtyTypes.has("text");
+
+    const pages: ImageObject[] | null = rebuildPages ? [] : null;
+    const tables: TableObject[] | null = rebuildTables ? [] : null;
+    const strokes: StrokeObject[] | null = rebuildStrokes ? [] : null;
+    const texts: TextObject[] | null = rebuildTexts ? [] : null;
+
     for (const o of this.doc.getAll()) {
-      if (o.type === "image") pages.push(o);
-      else if (o.type === "table") tables.push(o);
-      else if (o.type === "stroke") strokes.push(o);
-      else if (o.type === "text") texts.push(o);
+      if (o.type === "image" && pages) pages.push(o);
+      else if (o.type === "table" && tables) tables.push(o);
+      else if (o.type === "stroke" && strokes) strokes.push(o);
+      else if (o.type === "text" && texts) texts.push(o);
     }
-    // Pages from one import share a timestamp; keep them in page order.
-    pages.sort(
-      (a, b) =>
-        a.createdAt - b.createdAt || (a.pageNumber ?? 0) - (b.pageNumber ?? 0),
-    );
-    tables.sort((a, b) => a.createdAt - b.createdAt);
-    strokes.sort((a, b) => a.createdAt - b.createdAt);
-    texts.sort((a, b) => a.createdAt - b.createdAt);
-    this.pages = pages;
-    this.tables = tables;
-    this.strokes = strokes;
-    this.texts = texts;
+    if (pages) {
+      // Pages from one import share a timestamp; keep them in page order.
+      pages.sort(
+        (a, b) =>
+          a.createdAt - b.createdAt
+          || (a.pageNumber ?? 0) - (b.pageNumber ?? 0),
+      );
+      this.pages = pages;
+    }
+    if (tables) {
+      tables.sort((a, b) => a.createdAt - b.createdAt);
+      this.tables = tables;
+    }
+    if (strokes) {
+      strokes.sort((a, b) => a.createdAt - b.createdAt);
+      this.strokes = strokes;
+    }
+    if (texts) {
+      texts.sort((a, b) => a.createdAt - b.createdAt);
+      this.texts = texts;
+    }
   }
 
   private schedule() {
@@ -842,14 +869,7 @@ export class CanvasRenderer {
     let path = this.pathCache.get(stroke.id);
     if (!path) {
       const pts = unpackPoints(stroke.points);
-      path = outlineToPath(
-        strokeOutline(
-          pts,
-          stroke.tool,
-          stroke.width,
-          stroke.tool !== "highlighter" && hasVaryingPressure(pts),
-        ),
-      );
+      path = outlineToPath(strokeOutline(pts, stroke.tool, stroke.width));
       this.pathCache.set(stroke.id, path);
     }
     if (selected) {
@@ -1009,11 +1029,22 @@ export class CanvasRenderer {
           const line = layout.lines[i];
           if (line.text === "") continue;
           const slices = sliceRuns(text.runs, offsets[i], line.text.length);
+          const widths = slices.map((run) => {
+            ctx.font = canvasFont(text.fontFamily, text.fontSize, run);
+            return ctx.measureText(run.text).width;
+          });
+          const actualWidth = widths.reduce((sum, w) => sum + w, 0);
           let cursorX = text.x + line.x;
-          for (const run of slices) {
+          if (text.textAlign === "center") {
+            cursorX = text.x + Math.max(0, (text.width - actualWidth) / 2);
+          } else if (text.textAlign === "right") {
+            cursorX = text.x + Math.max(0, text.width - actualWidth);
+          }
+          for (let j = 0; j < slices.length; j++) {
+            const run = slices[j];
+            const w = widths[j];
             ctx.font = canvasFont(text.fontFamily, text.fontSize, run);
             ctx.fillText(run.text, cursorX, text.y + line.baseline);
-            const w = ctx.measureText(run.text).width;
             if (run.underline) {
               const uy = text.y + line.baseline + underlineOffset;
               ctx.strokeStyle = text.color;

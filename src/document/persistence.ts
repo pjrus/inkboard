@@ -100,6 +100,7 @@ export class DocumentPersistence {
     this.queue = [];
     const merged = batch.length === 1 ? batch[0] : Y.mergeUpdates(batch);
     this.flushing = (async () => {
+      let saved = false;
       try {
         const db = getDB();
         await db.transaction("rw", db.updates, db.boards, async () => {
@@ -114,23 +115,32 @@ export class DocumentPersistence {
             objectCounts: this.doc.getObjectCounts(),
           });
         });
+        saved = true;
         if (this.queue.length === 0) this.setStatus("saved");
-        const count = await db.updates
-          .where("boardId")
-          .equals(this.boardId)
-          .count();
-        if (count > COMPACT_THRESHOLD) await this.compact();
       } catch (err) {
         console.error("Failed to persist CRDT update", err);
-        // Put the batch back so the next flush retries it.
+        // Put the batch back so a later flush retries it.
         this.queue.unshift(merged);
         this.setStatus("error");
       } finally {
         this.flushing = null;
       }
+      if (saved) {
+        try {
+          const count = await getDB()
+            .updates.where("boardId")
+            .equals(this.boardId)
+            .count();
+          if (count > COMPACT_THRESHOLD) await this.compact();
+        } catch (err) {
+          console.error("Failed to compact CRDT updates", err);
+        }
+      }
     })();
     await this.flushing;
-    if (this.queue.length && !this.destroyed) this.schedule();
+    if (this.queue.length && !this.destroyed && this._status !== "error") {
+      this.schedule();
+    }
   }
 
   /** Merge all stored update rows into one. Atomic. */
@@ -143,13 +153,32 @@ export class DocumentPersistence {
         .toArray();
       if (rows.length < 2) return;
       rows.sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
-      const merged = Y.mergeUpdates(rows.map((r) => r.update));
-      await db.updates.bulkDelete(rows.map((r) => r.id!));
-      await db.updates.add({
-        boardId: this.boardId,
-        update: merged,
-        createdAt: Date.now(),
-      });
+      const tmp = new Y.Doc();
+      let applied = 0;
+      try {
+        for (const r of rows) {
+          try {
+            Y.applyUpdate(tmp, r.update);
+            applied++;
+          } catch (err) {
+            console.error(
+              "Skipping corrupt CRDT update during compaction",
+              r.id,
+              err,
+            );
+          }
+        }
+        if (applied === 0) return;
+        const merged = Y.encodeStateAsUpdate(tmp);
+        await db.updates.bulkDelete(rows.map((r) => r.id!));
+        await db.updates.add({
+          boardId: this.boardId,
+          update: merged,
+          createdAt: Date.now(),
+        });
+      } finally {
+        tmp.destroy();
+      }
     });
   }
 
