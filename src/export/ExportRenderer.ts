@@ -427,8 +427,16 @@ function safeText(font: PDFFont, text: string): string {
     font.widthOfTextAtSize(text, 12);
     return text;
   } catch {
-    // Latin-1 plus Latin Extended-A/B, which the bundled subsets cover.
-    return text.replace(/[^\u0020-\u007E\u00A0-\u024F]/g, "?");
+    // Fall back nested bullet glyphs (◦, ▪) to ASCII/bullet when a font subset
+    // lacks them, then replace any remaining unsupported glyphs with "?".
+    const normalized = text.replace(/◦/g, "o").replace(/▪/g, "-");
+    try {
+      font.widthOfTextAtSize(normalized, 12);
+      return normalized;
+    } catch {
+      // Latin-1 plus Latin Extended-A/B, which the bundled subsets cover.
+      return normalized.replace(/[^\u0020-\u007E\u00A0-\u024F]/g, "?");
+    }
   }
 }
 

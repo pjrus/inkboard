@@ -9,10 +9,17 @@
  */
 
 export const BULLET_PREFIX = "• ";
+/** Bullet markers cycled by nesting depth: disc (0), hollow circle (1), square (2). */
+export const BULLET_MARKERS = ["• ", "◦ ", "▪ "] as const;
 export const INDENT_UNIT = "  ";
 export const MAX_LIST_DEPTH = 4;
 export const NUMBERED_PREFIX_RE = /^(\d+)\.\s/;
-const LIST_LINE_RE = /^( *)(• |\d+\.\s)/;
+const LIST_LINE_RE = /^( *)([•◦▪] |\d+\.\s)/;
+
+/** Return the bullet marker (`• `, `◦ `, `▪ `) for a given nesting depth. */
+export function bulletMarkerForDepth(depth: number): string {
+  return BULLET_MARKERS[Math.max(0, depth) % BULLET_MARKERS.length];
+}
 
 export interface ParsedListLine {
   indent: string;
@@ -33,7 +40,9 @@ export function parseListLine(line: string): ParsedListLine | null {
   return {
     indent,
     depth: Math.floor(indent.length / INDENT_UNIT.length),
-    kind: marker === BULLET_PREFIX ? "bullet" : "numbered",
+    kind: BULLET_MARKERS.includes(marker as (typeof BULLET_MARKERS)[number])
+      ? "bullet"
+      : "numbered",
     marker,
     fullPrefix,
     rest: line.slice(fullPrefix.length),
@@ -200,9 +209,11 @@ export function toggleBulletList(
   for (let i = firstIdx; i <= lastIdx; i++) {
     const ls = lineStarts[i];
     const parsed = parseListLine(out[i]);
+    const indent = parsed?.indent ?? "";
+    const depth = parsed?.depth ?? 0;
     const replacement = removing
       ? ""
-      : `${parsed?.indent ?? ""}${BULLET_PREFIX}`;
+      : `${indent}${bulletMarkerForDepth(depth)}`;
     const oldLen = parsed ? parsed.fullPrefix.length : 0;
     if ((parsed?.fullPrefix ?? "") === replacement) continue;
     out[i] = replacement + out[i].slice(oldLen);
@@ -301,12 +312,24 @@ export function handleListTab(
     if (shiftKey) {
       if (parsed.indent.length > 0) {
         const remove = Math.min(INDENT_UNIT.length, parsed.indent.length);
-        out[i] = out[i].slice(remove);
-        delta = -remove;
+        const nextIndent = parsed.indent.slice(remove);
+        const nextDepth = Math.floor(nextIndent.length / INDENT_UNIT.length);
+        const nextMarker = parsed.kind === "bullet"
+          ? bulletMarkerForDepth(nextDepth)
+          : parsed.marker;
+        out[i] = nextIndent + nextMarker + parsed.rest;
+        delta = (nextIndent.length + nextMarker.length)
+          - parsed.fullPrefix.length;
       }
     } else if (parsed.depth < MAX_LIST_DEPTH) {
-      out[i] = INDENT_UNIT + out[i];
-      delta = INDENT_UNIT.length;
+      const nextIndent = INDENT_UNIT + parsed.indent;
+      const nextDepth = Math.floor(nextIndent.length / INDENT_UNIT.length);
+      const nextMarker = parsed.kind === "bullet"
+        ? bulletMarkerForDepth(nextDepth)
+        : parsed.marker;
+      out[i] = nextIndent + nextMarker + parsed.rest;
+      delta = (nextIndent.length + nextMarker.length)
+        - parsed.fullPrefix.length;
     }
     if (delta !== 0) {
       if (i === firstIdx) {
@@ -336,7 +359,8 @@ export function handleBulletInput(
   const m = beforeCursor.match(/^( *)(- |\* )$/);
   if (!m) return null;
   const indent = m[1];
-  const replacement = indent + BULLET_PREFIX;
+  const depth = Math.floor(indent.length / INDENT_UNIT.length);
+  const replacement = indent + bulletMarkerForDepth(depth);
   return {
     text: text.slice(0, lineStart) + replacement + text.slice(cursor),
     cursor: lineStart + replacement.length,
@@ -365,7 +389,11 @@ export function handleListEnter(
   if (parsed.rest === "" && cursor === lineEnd) {
     if (parsed.depth > 0) {
       const nextIndent = parsed.indent.slice(INDENT_UNIT.length);
-      const nextLine = nextIndent + parsed.marker;
+      const nextDepth = Math.floor(nextIndent.length / INDENT_UNIT.length);
+      const nextMarker = parsed.kind === "bullet"
+        ? bulletMarkerForDepth(nextDepth)
+        : parsed.marker;
+      const nextLine = nextIndent + nextMarker;
       const updated = text.slice(0, lineStart) + nextLine + text.slice(lineEnd);
       return renumberLists(updated, lineStart + nextLine.length);
     }
@@ -374,7 +402,7 @@ export function handleListEnter(
   }
 
   if (parsed.kind === "bullet") {
-    const insert = `\n${parsed.indent}${BULLET_PREFIX}`;
+    const insert = `\n${parsed.indent}${bulletMarkerForDepth(parsed.depth)}`;
     return {
       text: text.slice(0, cursor) + insert + text.slice(cursor),
       cursor: cursor + insert.length,
@@ -408,8 +436,19 @@ export function handleListBackspace(
 
   if (parsed.depth > 0) {
     const remove = Math.min(INDENT_UNIT.length, parsed.indent.length);
-    const updated = text.slice(0, lineStart) + text.slice(lineStart + remove);
-    return renumberLists(updated, cursor - remove);
+    const nextIndent = parsed.indent.slice(remove);
+    const nextDepth = Math.floor(nextIndent.length / INDENT_UNIT.length);
+    const nextMarker = parsed.kind === "bullet"
+      ? bulletMarkerForDepth(nextDepth)
+      : parsed.marker;
+    const updated = text.slice(0, lineStart)
+      + nextIndent
+      + nextMarker
+      + text.slice(cursor);
+    return renumberLists(
+      updated,
+      lineStart + nextIndent.length + nextMarker.length,
+    );
   }
 
   const stripped = text.slice(0, lineStart) + text.slice(cursor);

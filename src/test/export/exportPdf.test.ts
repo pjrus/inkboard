@@ -389,7 +389,7 @@ describe("PDF export", () => {
       y: 40,
       width: 240,
       text:
-        "• First bullet item that wraps onto another line cleanly\n• Second item",
+        "• First bullet item that wraps onto another line cleanly\n  ◦ Nested hollow bullet\n    ▪ Nested square bullet\n• Second item",
       fontFamily: "open-sans",
       fontSize: 18,
       color: "#1b1b1f",

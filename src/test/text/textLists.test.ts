@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { layoutText } from "../../text/textLayout";
 import {
   BULLET_PREFIX,
+  bulletMarkerForDepth,
   handleBulletBackspace,
   handleBulletEnter,
   handleBulletInput,
@@ -149,21 +150,26 @@ describe("numbered list helpers", () => {
 });
 
 describe("nested lists with Tab and Shift+Tab", () => {
-  it("indents and outdents nested bullets with Tab / Shift+Tab", () => {
+  it("indents and outdents nested bullets with Tab / Shift+Tab and updates markers by depth", () => {
+    expect(bulletMarkerForDepth(0)).toBe("• ");
+    expect(bulletMarkerForDepth(1)).toBe("◦ ");
+    expect(bulletMarkerForDepth(2)).toBe("▪ ");
+    expect(bulletMarkerForDepth(3)).toBe("• ");
+
     const base = "• Parent\n• Child";
     const indented = handleListTab(base, 14, 14, false)!;
-    expect(indented.text).toBe("• Parent\n  • Child");
+    expect(indented.text).toBe("• Parent\n  ◦ Child");
     expect(indented.selectionStart).toBe(16);
-    expect(parseListLine("  • Child")?.depth).toBe(1);
+    expect(parseListLine("  ◦ Child")?.depth).toBe(1);
 
-    // Tab again nests deeper
+    // Tab again nests deeper and switches marker to ▪
     const deeper = handleListTab(indented.text, 16, 16, false)!;
-    expect(deeper.text).toBe("• Parent\n    • Child");
-    expect(parseListLine("    • Child")?.depth).toBe(2);
+    expect(deeper.text).toBe("• Parent\n    ▪ Child");
+    expect(parseListLine("    ▪ Child")?.depth).toBe(2);
 
-    // Shift+Tab outdents one level
+    // Shift+Tab outdents one level and switches marker back to ◦
     const outdented = handleListTab(deeper.text, 18, 18, true)!;
-    expect(outdented.text).toBe("• Parent\n  • Child");
+    expect(outdented.text).toBe("• Parent\n  ◦ Child");
     expect(outdented.selectionStart).toBe(16);
 
     // Non-list line ignores Tab
@@ -183,11 +189,11 @@ describe("nested lists with Tab and Shift+Tab", () => {
   });
 
   it("continues nested items on Enter and outdents empty nested items", () => {
-    const contBullet = handleListEnter("• Parent\n  • Child", 18)!;
-    expect(contBullet.text).toBe("• Parent\n  • Child\n  • ");
+    const contBullet = handleListEnter("• Parent\n  ◦ Child", 18)!;
+    expect(contBullet.text).toBe("• Parent\n  ◦ Child\n  ◦ ");
 
-    // Enter on empty nested bullet outdents to depth 0
-    const outdentBullet = handleListEnter("• Parent\n  • ", 13)!;
+    // Enter on empty nested bullet outdents to depth 0 and restores •
+    const outdentBullet = handleListEnter("• Parent\n  ◦ ", 13)!;
     expect(outdentBullet.text).toBe("• Parent\n• ");
 
     // Enter on nested numbered item continues at same depth
@@ -200,7 +206,7 @@ describe("nested lists with Tab and Shift+Tab", () => {
   });
 
   it("outdents nested items on Backspace right after the prefix", () => {
-    const outBullet = handleListBackspace("• Parent\n  • Child", 13)!;
+    const outBullet = handleListBackspace("• Parent\n  ◦ Child", 13)!;
     expect(outBullet.text).toBe("• Parent\n• Child");
     expect(outBullet.cursor).toBe(11);
 
@@ -212,13 +218,13 @@ describe("nested lists with Tab and Shift+Tab", () => {
   it("indents both first line and hanging wraps for nested list items in layoutText", () => {
     const measure = (s: string) => s.length * 10;
     const layout = layoutText(
-      "  • Nested item that wraps cleanly",
+      "  ◦ Nested item that wraps cleanly",
       { width: 160, fontSize: 16, fontFamily: "open-sans", align: "left" },
       measure,
     );
     expect(layout.lines.length).toBeGreaterThan(1);
-    expect(layout.lines[0].text.startsWith("• ")).toBe(true);
+    expect(layout.lines[0].text.startsWith("◦ ")).toBe(true);
     expect(layout.lines[0].x).toBe(measure("  "));
-    expect(layout.lines[1].x).toBe(measure("  • "));
+    expect(layout.lines[1].x).toBe(measure("  ◦ "));
   });
 });
