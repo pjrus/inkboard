@@ -52,7 +52,9 @@ function getSelectionOffsets(
   const sel = window.getSelection();
   if (!sel || sel.rangeCount === 0) return null;
   const range = sel.getRangeAt(0);
-  if (!root.contains(range.startContainer) || !root.contains(range.endContainer)) {
+  if (
+    !root.contains(range.startContainer) || !root.contains(range.endContainer)
+  ) {
     return null;
   }
   const offsetOf = (targetNode: Node, targetOffset: number): number => {

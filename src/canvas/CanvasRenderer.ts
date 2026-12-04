@@ -1046,7 +1046,8 @@ export class CanvasRenderer {
                 const actualWidth = widths.reduce((sum, v) => sum + v, 0);
                 let cursorX = cx + TABLE_CELL_PAD_X;
                 if (cellAlign === "center") {
-                  cursorX = cx + Math.max(TABLE_CELL_PAD_X, (cw - actualWidth) / 2);
+                  cursorX = cx
+                    + Math.max(TABLE_CELL_PAD_X, (cw - actualWidth) / 2);
                 } else if (cellAlign === "right") {
                   cursorX = cx + Math.max(
                     TABLE_CELL_PAD_X,

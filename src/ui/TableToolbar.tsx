@@ -10,7 +10,10 @@ import type {
   Viewport,
 } from "../document/schema";
 import { useToolStore } from "../store/toolStore";
-import type { InlineFormatKey, InlineFormatState } from "../text/textFormatting";
+import type {
+  InlineFormatKey,
+  InlineFormatState,
+} from "../text/textFormatting";
 import { ColourPicker } from "./ColourPicker";
 import { FontSelector } from "./FontSelector";
 import { FontSizeSelector } from "./FontSizeSelector";
@@ -239,8 +242,10 @@ export function TableToolbar({ doc, renderer }: Props) {
             onStep={(d) => commands?.adjustTableTextSelectionFontSize(d)}
           />
           <span className="tb-sep" />
-          {renderStyleButtons(activeFormat, (key) =>
-            commands?.toggleTableTextFormat(key))}
+          {renderStyleButtons(
+            activeFormat,
+            (key) => commands?.toggleTableTextFormat(key),
+          )}
           <span className="tb-sep" />
           <ColourPicker
             key="text-color"
@@ -269,8 +274,10 @@ export function TableToolbar({ doc, renderer }: Props) {
             onStep={(d) => commands?.adjustTableCellFontSize(d)}
           />
           <span className="tb-sep" />
-          {renderStyleButtons(cellTypingFormat, (key) =>
-            commands?.toggleTableCellTypingFormat(key))}
+          {renderStyleButtons(
+            cellTypingFormat,
+            (key) => commands?.toggleTableCellTypingFormat(key),
+          )}
           <span className="tb-sep" />
           <TextBackgroundPicker
             key="cell-bg"

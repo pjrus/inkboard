@@ -383,7 +383,15 @@ async function drawTable(
                 });
                 const text = safeText(font, run.text);
                 const worldW = safeWidth(font, text, runSize) / g.scale;
-                return { run, font, text, worldW, runSize, runFontSize, runColor };
+                return {
+                  run,
+                  font,
+                  text,
+                  worldW,
+                  runSize,
+                  runFontSize,
+                  runColor,
+                };
               }),
             );
             const totalWorldW = resolved.reduce((s, x) => s + x.worldW, 0);
@@ -409,7 +417,10 @@ async function drawTable(
               });
               if (item.run.underline) {
                 const uOffset = Math.max(1, item.runFontSize * 0.12);
-                const uThick = Math.max(0.75, item.runFontSize * 0.06 * g.scale);
+                const uThick = Math.max(
+                  0.75,
+                  item.runFontSize * 0.06 * g.scale,
+                );
                 page.drawLine({
                   start: mapPt(cursorX, baseY + uOffset),
                   end: mapPt(cursorX + item.worldW, baseY + uOffset),

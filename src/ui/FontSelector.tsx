@@ -18,7 +18,9 @@ interface Props {
  * When `onChange` is provided, runs in controlled mode (used by TableToolbar).
  * Otherwise, retypes the active text selection or configures the next text box.
  */
-export function FontSelector({ value, onChange, label: customLabel }: Props = {}) {
+export function FontSelector(
+  { value, onChange, label: customLabel }: Props = {},
+) {
   const toolFont = useToolStore((s) => s.textFont);
   const setToolFont = useToolStore((s) => s.setTextFont);
   const selection = useToolStore((s) => s.selection);
@@ -26,7 +28,8 @@ export function FontSelector({ value, onChange, label: customLabel }: Props = {}
   const [open, setOpen] = useState(false);
 
   const controlled = onChange !== undefined;
-  const editingSelection = !controlled && !!selection && selection.textIds.length > 0;
+  const editingSelection = !controlled && !!selection
+    && selection.textIds.length > 0;
   const summary = editingSelection ? summarise(selection.fonts) : null;
   const mixed = controlled ? value === null : (summary?.mixed ?? false);
   const font = controlled

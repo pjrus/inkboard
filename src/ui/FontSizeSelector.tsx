@@ -29,7 +29,8 @@ export function FontSizeSelector({
   const [open, setOpen] = useState(false);
 
   const controlled = onChange !== undefined;
-  const editingSelection = !controlled && !!selection && selection.textIds.length > 0;
+  const editingSelection = !controlled && !!selection
+    && selection.textIds.length > 0;
   const summary = editingSelection ? summarise(selection.fontSizes) : null;
   const mixed = controlled ? value === null : (summary?.mixed ?? false);
   const size = controlled

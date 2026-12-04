@@ -25,7 +25,8 @@ export function TextBackgroundPicker({
   const [open, setOpen] = useState(false);
 
   const controlled = onChange !== undefined;
-  const editingSelection = !controlled && !!selection && selection.textIds.length > 0;
+  const editingSelection = !controlled && !!selection
+    && selection.textIds.length > 0;
   const summary = editingSelection && selection.backgroundColors
     ? summarise(selection.backgroundColors)
     : null;

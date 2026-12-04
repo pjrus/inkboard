@@ -45,8 +45,8 @@ export function loadBridgeSettings(): BridgeSettings {
             && isValidBridgePort(parsed.port)
           ? parsed.port
           : DEFAULT_BRIDGE_PORT;
-        const hasToken =
-          typeof parsed.token === "string" && parsed.token.length > 0;
+        const hasToken = typeof parsed.token === "string"
+          && parsed.token.length > 0;
         const result: BridgeSettings = {
           enabled: Boolean(parsed.enabled),
           port,

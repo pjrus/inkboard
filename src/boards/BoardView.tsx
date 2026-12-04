@@ -68,7 +68,9 @@ export function BoardView({ boardId, onBack }: Props) {
   const lastPasteTimeRef = useRef(0);
   const pasteCountRef = useRef(0);
   const importAbortRef = useRef<AbortController | null>(null);
-  const importToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const importToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
   const pendingImportRef = useRef(pendingImport);
   pendingImportRef.current = pendingImport;
 

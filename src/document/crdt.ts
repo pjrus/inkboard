@@ -298,7 +298,12 @@ export class CanvasDocument {
       ...(input.cellStyles
         ? {
           cellStyles: input.cellStyles.map((s) =>
-            s ? { ...s, ...(s.runs ? { runs: s.runs.map((r) => ({ ...r })) } : {}) } : null
+            s
+              ? {
+                ...s,
+                ...(s.runs ? { runs: s.runs.map((r) => ({ ...r })) } : {}),
+              }
+              : null
           ),
         }
         : {}),
@@ -432,7 +437,9 @@ export class CanvasDocument {
     }
 
     const nextPatch: Partial<TableCellStyle> = {
-      ...(patch.fontFamily !== undefined ? { fontFamily: patch.fontFamily } : {}),
+      ...(patch.fontFamily !== undefined
+        ? { fontFamily: patch.fontFamily }
+        : {}),
       ...(patch.fontSize !== undefined ? { fontSize: patch.fontSize } : {}),
       ...(patch.bold !== undefined ? { bold: patch.bold || undefined } : {}),
       ...(patch.italic !== undefined

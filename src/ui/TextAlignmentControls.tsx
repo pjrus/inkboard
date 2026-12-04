@@ -28,7 +28,8 @@ export function TextAlignmentControls({
   const commands = useToolStore((s) => s.selectionCommands);
 
   const controlled = onChange !== undefined;
-  const editingSelection = !controlled && !!selection && selection.textIds.length > 0;
+  const editingSelection = !controlled && !!selection
+    && selection.textIds.length > 0;
   const summary = editingSelection ? summarise(selection.aligns) : null;
   const align = controlled
     ? value

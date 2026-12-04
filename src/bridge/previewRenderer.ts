@@ -316,7 +316,8 @@ function drawTable(ctx: CanvasRenderingContext2D, table: TableObject): void {
             const actualWidth = widths.reduce((sum, v) => sum + v, 0);
             let drawX = cellX + TABLE_CELL_PAD_X;
             if (cellAlign === "center") {
-              drawX = cellX + Math.max(TABLE_CELL_PAD_X, (cw - actualWidth) / 2);
+              drawX = cellX
+                + Math.max(TABLE_CELL_PAD_X, (cw - actualWidth) / 2);
             } else if (cellAlign === "right") {
               drawX = cellX + Math.max(
                 TABLE_CELL_PAD_X,

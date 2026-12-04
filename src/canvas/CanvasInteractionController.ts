@@ -748,7 +748,9 @@ export class CanvasInteractionController {
     if (!ref) return null;
     const obj = this.doc.get(ref.tableId);
     if (!obj || obj.type !== "table") return null;
-    if (ref.row < 0 || ref.row >= obj.rows || ref.col < 0 || ref.col >= obj.cols) {
+    if (
+      ref.row < 0 || ref.row >= obj.rows || ref.col < 0 || ref.col >= obj.cols
+    ) {
       return null;
     }
     return { table: obj, row: ref.row, col: ref.col };
@@ -1514,8 +1516,7 @@ export class CanvasInteractionController {
       tableId: table.id,
       row: hit.row,
       col: hit.col,
-      alreadySelectedCell:
-        this.selectedTableCell?.tableId === table.id
+      alreadySelectedCell: this.selectedTableCell?.tableId === table.id
         && this.selectedTableCell.row === hit.row
         && this.selectedTableCell.col === hit.col,
     };
