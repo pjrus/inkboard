@@ -9,6 +9,12 @@ import {
 import { useToolStore } from "../store/toolStore";
 import { getFont } from "../text/fonts";
 import {
+  activeFormatInRange,
+  EMPTY_FORMAT,
+  type InlineFormatKey,
+  runsFromDelta,
+} from "../text/textFormatting";
+import {
   handleBulletInput,
   handleListBackspace,
   handleListEnter,
@@ -130,9 +136,51 @@ export function TextEditorOverlay({
   const syncSelectionState = () => {
     const area = areaRef.current;
     const highlighted = !!area && area.selectionStart !== area.selectionEnd;
-    if (useToolStore.getState().hasTextSelection !== highlighted) {
-      useToolStore.getState().setHasTextSelection(highlighted);
+    const store = useToolStore.getState();
+    if (store.hasTextSelection !== highlighted) {
+      store.setHasTextSelection(highlighted);
     }
+    if (highlighted && area) {
+      const ytext = doc.getTextHandle(objectId);
+      const runs = ytext ? runsFromDelta(ytext.toDelta()) : undefined;
+      const fmt = activeFormatInRange(
+        runs,
+        area.selectionStart,
+        area.selectionEnd,
+      );
+      const cur = store.activeTextFormat;
+      if (
+        cur.bold !== fmt.bold
+        || cur.italic !== fmt.italic
+        || cur.underline !== fmt.underline
+      ) {
+        store.setActiveTextFormat(fmt);
+      }
+    } else if (
+      store.activeTextFormat.bold
+      || store.activeTextFormat.italic
+      || store.activeTextFormat.underline
+    ) {
+      store.setActiveTextFormat(EMPTY_FORMAT);
+    }
+  };
+
+  const applyInlineFormat = (format: InlineFormatKey) => {
+    const area = areaRef.current;
+    const ytext = doc.getTextHandle(objectId);
+    if (!area || !ytext) return;
+    const start = area.selectionStart;
+    const end = area.selectionEnd;
+    if (end <= start) return;
+    const runs = runsFromDelta(ytext.toDelta());
+    const current = activeFormatInRange(runs, start, end);
+    doc.formatText(objectId, start, end - start, {
+      [format]: current[format] ? null : true,
+    });
+    area.focus({ preventScroll: true });
+    area.setSelectionRange(start, end);
+    syncSelectionState();
+    force((n) => n + 1);
   };
 
   // Track every selection change (mouse drags releasing outside the textarea,
@@ -171,17 +219,29 @@ export function TextEditorOverlay({
     };
     const onToggleBullet = () => applyToggle(toggleBulletList);
     const onToggleNumbered = () => applyToggle(toggleNumberedList);
+    const onToggleFormat = (ev: Event) => {
+      const format = (ev as CustomEvent<{ format: InlineFormatKey; }>).detail
+        ?.format;
+      if (format) applyInlineFormat(format);
+    };
     window.addEventListener("inkboard:toggle-bullet", onToggleBullet);
     window.addEventListener("inkboard:toggle-numbered", onToggleNumbered);
+    window.addEventListener("inkboard:toggle-format", onToggleFormat);
     return () => {
       window.removeEventListener("inkboard:toggle-bullet", onToggleBullet);
       window.removeEventListener("inkboard:toggle-numbered", onToggleNumbered);
+      window.removeEventListener("inkboard:toggle-format", onToggleFormat);
     };
   }, [doc, objectId]);
 
   if (object?.type !== "text") return null;
   const vp = renderer.getViewport();
   const height = textHeight(object);
+  const hasRuns = Boolean(object.runs && object.runs.length > 0);
+  const bg = object.backgroundColor && object.backgroundColor !== "transparent"
+    ? object.backgroundColor
+    : "transparent";
+  const radius = bg !== "transparent" ? 4 : 0;
 
   return (
     <div
@@ -189,9 +249,39 @@ export function TextEditorOverlay({
       className="text-editor-host"
       style={{ transform: hostTransform(object, vp) }}
     >
+      {hasRuns && object.runs && (
+        <div
+          className="text-editor-backdrop"
+          aria-hidden="true"
+          style={{
+            width: object.width,
+            minHeight: height,
+            fontFamily: getFont(object.fontFamily).stack,
+            fontSize: object.fontSize,
+            lineHeight: TEXT_LINE_HEIGHT,
+            color: object.color,
+            textAlign: object.textAlign ?? "left",
+            backgroundColor: bg,
+            borderRadius: radius,
+          }}
+        >
+          {object.runs.map((run, idx) => (
+            <span
+              key={idx}
+              style={{
+                fontWeight: run.bold ? 700 : 400,
+                fontStyle: run.italic ? "italic" : "normal",
+                textDecoration: run.underline ? "underline" : "none",
+              }}
+            >
+              {run.text}
+            </span>
+          ))}
+        </div>
+      )}
       <textarea
         ref={areaRef}
-        className="text-editor"
+        className={"text-editor" + (hasRuns ? " text-editor-rich" : "")}
         aria-label="Text box content"
         spellCheck={false}
         style={{
@@ -200,16 +290,10 @@ export function TextEditorOverlay({
           fontFamily: getFont(object.fontFamily).stack,
           fontSize: object.fontSize,
           lineHeight: TEXT_LINE_HEIGHT,
-          color: object.color,
+          color: hasRuns ? "transparent" : object.color,
           textAlign: object.textAlign ?? "left",
-          backgroundColor:
-            object.backgroundColor && object.backgroundColor !== "transparent"
-              ? object.backgroundColor
-              : "transparent",
-          borderRadius:
-            object.backgroundColor && object.backgroundColor !== "transparent"
-              ? 4
-              : 0,
+          backgroundColor: hasRuns ? "transparent" : bg,
+          borderRadius: radius,
           // Chrome is used only to hint the editable region; the outline is
           // drawn at a constant screen width regardless of zoom.
           outlineWidth: Math.max(0.5, 1 / vp.scale),
@@ -239,6 +323,16 @@ export function TextEditorOverlay({
             e.preventDefault();
             onFinish();
             return;
+          }
+          if (e.metaKey || e.ctrlKey) {
+            const k = e.key.toLowerCase();
+            if (k === "b" || k === "i" || k === "u") {
+              e.preventDefault();
+              applyInlineFormat(
+                k === "b" ? "bold" : k === "i" ? "italic" : "underline",
+              );
+              return;
+            }
           }
           const area = areaRef.current;
           const ytext = doc.getTextHandle(objectId);

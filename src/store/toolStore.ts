@@ -11,6 +11,11 @@ import {
   type Tool,
 } from "../document/schema";
 import type { ToolPreferences } from "../storage/db";
+import {
+  EMPTY_FORMAT,
+  type InlineFormatKey,
+  type InlineFormatState,
+} from "../text/textFormatting";
 import { canvasTheme, DEFAULT_BACKGROUND } from "../theme/canvasTheme";
 
 /**
@@ -88,6 +93,7 @@ export interface SelectionCommands {
   setTextBackground: (color?: string) => void;
   toggleBulletList: () => void;
   toggleNumberedList: () => void;
+  toggleTextFormat: (format: InlineFormatKey) => void;
   /** Rotate the whole selection about its shared centre, in radians. */
   rotate: (angleDelta: number) => void;
   /** Enter inline editing on the single selected text box. */
@@ -116,6 +122,9 @@ interface ToolState extends ToolPreferences {
   /** True while the active inline text editor has a non-empty character highlight. */
   hasTextSelection: boolean;
   setHasTextSelection: (has: boolean) => void;
+  /** Active inline formatting across the currently highlighted text range. */
+  activeTextFormat: InlineFormatState;
+  setActiveTextFormat: (fmt: InlineFormatState) => void;
   /** Whether newly created text boxes start with a bullet or numbered list item. */
   textListMode: "none" | "bullet" | "numbered";
   setTextListMode: (mode: "none" | "bullet" | "numbered") => void;
@@ -228,9 +237,12 @@ export const useToolStore = create<ToolState>((set, get) => ({
     set({
       editingTextId,
       hasTextSelection: editingTextId ? get().hasTextSelection : false,
+      activeTextFormat: editingTextId ? get().activeTextFormat : EMPTY_FORMAT,
     }),
   hasTextSelection: false,
   setHasTextSelection: (hasTextSelection) => set({ hasTextSelection }),
+  activeTextFormat: EMPTY_FORMAT,
+  setActiveTextFormat: (activeTextFormat) => set({ activeTextFormat }),
   textListMode: "none",
   setTextListMode: (textListMode) => set({ textListMode }),
   editingTableCell: null,

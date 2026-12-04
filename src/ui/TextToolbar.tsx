@@ -35,6 +35,7 @@ export function TextToolbar({ doc, renderer }: Props) {
   const commands = useToolStore((s) => s.selectionCommands);
   const editingTextId = useToolStore((s) => s.editingTextId);
   const hasTextSelection = useToolStore((s) => s.hasTextSelection);
+  const activeFormat = useToolStore((s) => s.activeTextFormat);
   const cropping = useToolStore((s) => s.croppingImageId);
 
   const ref = useRef<HTMLDivElement>(null);
@@ -132,6 +133,46 @@ export function TextToolbar({ doc, renderer }: Props) {
             <FontSelector />
             <span className="tb-sep" />
             <FontSizeSelector />
+            <span className="tb-sep" />
+            <div
+              className="tb-group"
+              role="group"
+              aria-label="Text style"
+            >
+              <button
+                type="button"
+                className={"tb-btn tb-style-btn"
+                  + (activeFormat.bold ? " active" : "")}
+                aria-pressed={activeFormat.bold}
+                aria-label="Bold (Cmd+B)"
+                title="Bold (Cmd+B)"
+                onClick={() => commands?.toggleTextFormat("bold")}
+              >
+                <strong>B</strong>
+              </button>
+              <button
+                type="button"
+                className={"tb-btn tb-style-btn"
+                  + (activeFormat.italic ? " active" : "")}
+                aria-pressed={activeFormat.italic}
+                aria-label="Italic (Cmd+I)"
+                title="Italic (Cmd+I)"
+                onClick={() => commands?.toggleTextFormat("italic")}
+              >
+                <em>I</em>
+              </button>
+              <button
+                type="button"
+                className={"tb-btn tb-style-btn"
+                  + (activeFormat.underline ? " active" : "")}
+                aria-pressed={activeFormat.underline}
+                aria-label="Underline (Cmd+U)"
+                title="Underline (Cmd+U)"
+                onClick={() => commands?.toggleTextFormat("underline")}
+              >
+                <span className="tb-underline-glyph">U</span>
+              </button>
+            </div>
             <span className="tb-sep" />
             <ColourPicker mode="text" />
           </>

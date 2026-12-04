@@ -41,8 +41,9 @@ import {
   unpackPoints,
 } from "../document/schema";
 import { getDB } from "../storage/db";
-import { loadFontBytes } from "../text/fontLoader";
-import { getFont } from "../text/fonts";
+import { fontVariantKey, loadFontBytes } from "../text/fontLoader";
+import { type FontStyleOptions, getFont } from "../text/fonts";
+import { mapLineOffsets, sliceRuns } from "../text/textFormatting";
 import { layoutText } from "../text/textLayout";
 import { overlaps } from "./exportBounds";
 import {
@@ -72,14 +73,15 @@ export class ExportResources {
 
   constructor(private readonly pdf: PDFDocument) {}
 
-  async font(id: FontFamilyId): Promise<PDFFont> {
-    const key = getFont(id).id;
+  async font(id: FontFamilyId, style?: FontStyleOptions): Promise<PDFFont> {
+    const family = getFont(id).id;
+    const key = `${family}:${fontVariantKey(style)}`;
     const hit = this.fonts.get(key);
     if (hit) return hit;
     // Subsetting keeps a four-font export in the tens of kilobytes; the bytes
     // are the same self-hosted files the canvas renders with, so the exported
     // PDF looks right on a machine that has none of these fonts installed.
-    const font = await this.pdf.embedFont(await loadFontBytes(key), {
+    const font = await this.pdf.embedFont(await loadFontBytes(family, style), {
       subset: true,
     });
     this.fonts.set(key, font);
@@ -384,21 +386,73 @@ async function drawText(
       rotate: pdfRotation(angle),
     });
   }
-  for (const line of layout.lines) {
-    if (line.text === "") continue;
-    const anchor = rotatePoint(
-      { x: left + line.x, y: top + line.baseline },
-      pivot,
-      angle,
+  if (text.runs && text.runs.length > 0) {
+    const offsets = mapLineOffsets(
+      text.text,
+      layout.lines.map((l) => l.text),
     );
-    page.drawText(safeText(font, line.text), {
-      x: anchor.x,
-      y: g.pageHeight - anchor.y,
-      size,
-      font,
-      color,
-      rotate: pdfRotation(angle),
-    });
+    const underlineThickness = Math.max(0.75, size * 0.06);
+    const underlineOffset = Math.max(1, size * 0.12);
+    for (let i = 0; i < layout.lines.length; i++) {
+      const line = layout.lines[i];
+      if (line.text === "") continue;
+      const slices = sliceRuns(text.runs, offsets[i], line.text.length);
+      let cursorX = left + line.x;
+      for (const run of slices) {
+        const runFont = await resources.font(text.fontFamily, run);
+        const safe = safeText(runFont, run.text);
+        const anchor = rotatePoint(
+          { x: cursorX, y: top + line.baseline },
+          pivot,
+          angle,
+        );
+        page.drawText(safe, {
+          x: anchor.x,
+          y: g.pageHeight - anchor.y,
+          size,
+          font: runFont,
+          color,
+          rotate: pdfRotation(angle),
+        });
+        const w = safeWidth(runFont, safe, size);
+        if (run.underline) {
+          const startPt = rotatePoint(
+            { x: cursorX, y: top + line.baseline + underlineOffset },
+            pivot,
+            angle,
+          );
+          const endPt = rotatePoint(
+            { x: cursorX + w, y: top + line.baseline + underlineOffset },
+            pivot,
+            angle,
+          );
+          page.drawLine({
+            start: { x: startPt.x, y: g.pageHeight - startPt.y },
+            end: { x: endPt.x, y: g.pageHeight - endPt.y },
+            thickness: underlineThickness,
+            color,
+          });
+        }
+        cursorX += w;
+      }
+    }
+  } else {
+    for (const line of layout.lines) {
+      if (line.text === "") continue;
+      const anchor = rotatePoint(
+        { x: left + line.x, y: top + line.baseline },
+        pivot,
+        angle,
+      );
+      page.drawText(safeText(font, line.text), {
+        x: anchor.x,
+        y: g.pageHeight - anchor.y,
+        size,
+        font,
+        color,
+        rotate: pdfRotation(angle),
+      });
+    }
   }
 }
 

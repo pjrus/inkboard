@@ -108,6 +108,7 @@ export function CanvasViewport({
       setTextBackground: (c) => controller.setSelectionTextBackground(c),
       toggleBulletList: () => controller.toggleSelectionBulletList(),
       toggleNumberedList: () => controller.toggleSelectionNumberedList(),
+      toggleTextFormat: (fmt) => controller.toggleSelectionTextFormat(fmt),
       rotate: (angle) => controller.rotateSelection(angle),
       editText: () => controller.editSelectedText(),
       editTableCell: () => controller.editSelectedTableCell(),

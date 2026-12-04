@@ -141,6 +141,13 @@ export const TEXT_LINE_HEIGHT = 1.35;
  * the same box without clobbering each other; `toJSON()` flattens it back to a
  * plain string for the shapes used everywhere else in the app.
  */
+export interface TextRun {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+}
+
 export interface TextObject {
   id: string;
   type: "text";
@@ -150,6 +157,8 @@ export interface TextObject {
   /** Derived from the wrapped layout; present only on snapshots that cached it. */
   height?: number;
   text: string;
+  /** Optional inline formatting runs derived from Y.Text delta (omitted when plain). */
+  runs?: TextRun[];
   fontFamily: FontFamilyId;
   /** World-space, so text zooms with strokes and pages. */
   fontSize: number;

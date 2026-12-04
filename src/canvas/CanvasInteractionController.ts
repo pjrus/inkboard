@@ -20,6 +20,7 @@ import {
 } from "../document/schema";
 import { DEFAULT_TEXT_WIDTH } from "../document/schema";
 import type { CanvasSelection } from "../store/toolStore";
+import type { InlineFormatKey } from "../text/textFormatting";
 import { lineHeightFor } from "../text/textLayout";
 import {
   BULLET_PREFIX,
@@ -360,6 +361,14 @@ export class CanvasInteractionController {
    */
   toggleSelectionNumberedList() {
     this.toggleSelectionList("numbered");
+  }
+
+  /** Toggle bold, italic, or underline on the currently highlighted text. */
+  toggleSelectionTextFormat(format: InlineFormatKey) {
+    if (!this.editingTextId) return;
+    window.dispatchEvent(
+      new CustomEvent("inkboard:toggle-format", { detail: { format } }),
+    );
   }
 
   private toggleSelectionList(kind: "bullet" | "numbered") {

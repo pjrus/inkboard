@@ -1596,7 +1596,19 @@ button {
  * above, so it wraps exactly where the canvas renderer wraps and stays glued
  * to its box while the canvas is panned, zoomed or pinched.
  */
+.text-editor-backdrop {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow: hidden;
+  pointer-events: none;
+}
 .text-editor {
+  position: relative;
   display: block;
   margin: 0;
   padding: 0;
@@ -1611,6 +1623,18 @@ button {
   user-select: text;
   touch-action: manipulation;
   caret-color: var(--accent);
+}
+.text-editor-rich::selection {
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
+  color: transparent;
+}
+.tb-style-btn {
+  min-width: 30px;
+  font-size: 13px;
+}
+.tb-underline-glyph {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .text-editor:focus {
   outline-color: var(--accent);

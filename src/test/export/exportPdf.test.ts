@@ -429,6 +429,31 @@ describe("PDF export", () => {
     expect(pages[0].text).toContain("2. Step two");
   });
 
+  it("exports bold, italic, and underlined text runs cleanly", async () => {
+    const doc = new CanvasDocument();
+    const t = doc.addText({
+      x: 40,
+      y: 40,
+      width: 280,
+      text: "Normal bold italic underlined",
+      fontFamily: "open-sans",
+      fontSize: 18,
+      color: "#1b1b1f",
+    });
+    doc.formatText(t.id, 7, 4, { bold: true });
+    doc.formatText(t.id, 12, 6, { italic: true });
+    doc.formatText(t.id, 19, 10, { underline: true });
+
+    const result = await exportToPDF({
+      objects: doc.getAll(),
+      boardName: "Rich Text Export",
+    });
+    expect(result.bytes.byteLength).toBeGreaterThan(0);
+    const pages = await readBack(result.bytes);
+    expect(pages).toHaveLength(1);
+    expect(pages[0].text).toContain("Normal bold italic underlined");
+  });
+
   it("refuses to export an empty board with a readable message", async () => {
     await expect(
       exportToPDF({ objects: [], boardName: "Empty" }),

@@ -11,6 +11,7 @@ import {
   type Viewport,
 } from "../document/schema";
 import { canvasFont } from "../text/fonts";
+import { mapLineOffsets, sliceRuns } from "../text/textFormatting";
 import {
   measureText,
   measureTextLinks,
@@ -995,19 +996,48 @@ export class CanvasRenderer {
       }
       ctx.save();
       ctx.fillStyle = text.color;
-      ctx.font = canvasFont(text.fontFamily, text.fontSize);
       ctx.textAlign = "left";
       ctx.textBaseline = "alphabetic";
-      for (const line of layout.lines) {
-        if (line.text !== "") {
-          ctx.fillText(line.text, text.x + line.x, text.y + line.baseline);
+      const underlineThickness = Math.max(1, text.fontSize * 0.06);
+      const underlineOffset = Math.max(1, text.fontSize * 0.1);
+      if (text.runs && text.runs.length > 0) {
+        const offsets = mapLineOffsets(
+          text.text,
+          layout.lines.map((l) => l.text),
+        );
+        for (let i = 0; i < layout.lines.length; i++) {
+          const line = layout.lines[i];
+          if (line.text === "") continue;
+          const slices = sliceRuns(text.runs, offsets[i], line.text.length);
+          let cursorX = text.x + line.x;
+          for (const run of slices) {
+            ctx.font = canvasFont(text.fontFamily, text.fontSize, run);
+            ctx.fillText(run.text, cursorX, text.y + line.baseline);
+            const w = ctx.measureText(run.text).width;
+            if (run.underline) {
+              const uy = text.y + line.baseline + underlineOffset;
+              ctx.strokeStyle = text.color;
+              ctx.lineWidth = underlineThickness;
+              ctx.beginPath();
+              ctx.moveTo(cursorX, uy);
+              ctx.lineTo(cursorX + w, uy);
+              ctx.stroke();
+            }
+            cursorX += w;
+          }
+        }
+      } else {
+        ctx.font = canvasFont(text.fontFamily, text.fontSize);
+        for (const line of layout.lines) {
+          if (line.text !== "") {
+            ctx.fillText(line.text, text.x + line.x, text.y + line.baseline);
+          }
         }
       }
       const links = measureTextLinks(text);
       if (links.length > 0) {
         ctx.strokeStyle = text.color;
-        ctx.lineWidth = Math.max(1, text.fontSize * 0.06);
-        const underlineOffset = Math.max(1, text.fontSize * 0.1);
+        ctx.lineWidth = underlineThickness;
         for (const span of links) {
           const y = text.y + span.baseline + underlineOffset;
           ctx.beginPath();
