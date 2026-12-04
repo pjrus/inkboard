@@ -1,5 +1,6 @@
 import { TEXT_LINE_HEIGHT, type TextAlign } from "../document/schema";
 import { getFont } from "./fonts";
+import { listPrefix } from "./textLists";
 
 /**
  * Text wrapping and vertical metrics.
@@ -54,6 +55,53 @@ export function lineHeightFor(fontSize: number): number {
 }
 
 /**
+ * Greedy word wrap for a single paragraph, with optional hanging indent for
+ * continuation lines (used for bullet items).
+ */
+function wrapParagraph(
+  paragraph: string,
+  width: number,
+  measure: Measure,
+  continuationIndent = 0,
+): { text: string; indent: number; }[] {
+  if (paragraph === "") return [{ text: "", indent: 0 }];
+  const out: { text: string; indent: number; }[] = [];
+  const words = paragraph.match(/\S+\s*/g) ?? [paragraph];
+  let line = "";
+  let currentIndent = 0;
+  const maxWidth = () => Math.max(1, width - currentIndent);
+
+  const pushLine = () => {
+    out.push({ text: line.trimEnd(), indent: currentIndent });
+    line = "";
+    currentIndent = continuationIndent;
+  };
+
+  for (const word of words) {
+    const candidate = line + word;
+    if (line !== "" && measure(candidate.trimEnd()) > maxWidth()) {
+      pushLine();
+    }
+    if (measure(word.trimEnd()) > maxWidth()) {
+      let chunk = line;
+      for (const ch of word) {
+        if (chunk !== "" && measure((chunk + ch).trimEnd()) > maxWidth()) {
+          out.push({ text: chunk.trimEnd(), indent: currentIndent });
+          chunk = "";
+          currentIndent = continuationIndent;
+        }
+        chunk += ch;
+      }
+      line = chunk;
+    } else {
+      line += word;
+    }
+  }
+  out.push({ text: line.trimEnd(), indent: currentIndent });
+  return out;
+}
+
+/**
  * Greedy word wrap. Explicit newlines always break; words longer than the box
  * are split by character so nothing ever overflows horizontally.
  */
@@ -63,38 +111,10 @@ export function wrapLines(
   measure: Measure,
 ): string[] {
   const out: string[] = [];
-  const paragraphs = text.split("\n");
-  for (const paragraph of paragraphs) {
-    if (paragraph === "") {
-      out.push("");
-      continue;
+  for (const paragraph of text.split("\n")) {
+    for (const row of wrapParagraph(paragraph, width, measure)) {
+      out.push(row.text);
     }
-    // Keep trailing spaces attached to the word before them so a wrapped line
-    // does not start with a space.
-    const words = paragraph.match(/\S+\s*/g) ?? [paragraph];
-    let line = "";
-    for (const word of words) {
-      const candidate = line + word;
-      if (line !== "" && measure(candidate.trimEnd()) > width) {
-        out.push(line.trimEnd());
-        line = "";
-      }
-      if (measure(word.trimEnd()) > width) {
-        // A single word wider than the box: break it across lines.
-        let chunk = line;
-        for (const ch of word) {
-          if (chunk !== "" && measure((chunk + ch).trimEnd()) > width) {
-            out.push(chunk.trimEnd());
-            chunk = "";
-          }
-          chunk += ch;
-        }
-        line = chunk;
-      } else {
-        line += word;
-      }
-    }
-    out.push(line.trimEnd());
   }
   return out;
 }
@@ -108,8 +128,15 @@ export function layoutText(
   const align = opts.align ?? "left";
   const lineHeight = lineHeightFor(fontSize);
   const base = firstBaseline(fontFamily, fontSize);
-  const raw = wrapLines(text, width, measure);
-  const lines: LineBox[] = raw.map((t, i) => {
+
+  const wrapped: { text: string; indent: number; }[] = [];
+  for (const paragraph of text.split("\n")) {
+    const prefix = align === "left" ? listPrefix(paragraph) : null;
+    const indent = prefix ? Math.min(measure(prefix), width * 0.4) : 0;
+    wrapped.push(...wrapParagraph(paragraph, width, measure, indent));
+  }
+
+  const lines: LineBox[] = wrapped.map(({ text: t, indent }, i) => {
     const w = t === "" ? 0 : measure(t);
     return {
       text: t,
@@ -118,7 +145,7 @@ export function layoutText(
         ? (width - w) / 2
         : align === "right"
         ? width - w
-        : 0,
+        : indent,
       baseline: base + i * lineHeight,
     };
   });

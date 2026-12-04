@@ -7,6 +7,13 @@ import {
   type Viewport,
 } from "../document/schema";
 import { getFont } from "../text/fonts";
+import {
+  handleBulletInput,
+  handleListBackspace,
+  handleListEnter,
+  toggleBulletList,
+  toggleNumberedList,
+} from "../text/textLists";
 import { textHeight } from "../text/textMeasure";
 import type { CanvasRenderer } from "./CanvasRenderer";
 import { objectCenter, rotatePoint } from "./transform";
@@ -116,6 +123,33 @@ export function TextEditorOverlay({
     area.setSelectionRange(area.value.length, area.value.length);
   }, [objectId]);
 
+  // Allow the TextToolbar list buttons to toggle bullets or numbered lists on
+  // the active textarea selection while preserving caret position and focus.
+  useEffect(() => {
+    const applyToggle = (
+      fn: typeof toggleBulletList,
+    ) => {
+      const area = areaRef.current;
+      const ytext = doc.getTextHandle(objectId);
+      if (!area || !ytext) return;
+      const res = fn(area.value, area.selectionStart, area.selectionEnd);
+      if (res.text === area.value) return;
+      area.value = res.text;
+      spliceText(doc, objectId, ytext, res.text);
+      area.focus({ preventScroll: true });
+      area.setSelectionRange(res.selectionStart, res.selectionEnd);
+      force((n) => n + 1);
+    };
+    const onToggleBullet = () => applyToggle(toggleBulletList);
+    const onToggleNumbered = () => applyToggle(toggleNumberedList);
+    window.addEventListener("inkboard:toggle-bullet", onToggleBullet);
+    window.addEventListener("inkboard:toggle-numbered", onToggleNumbered);
+    return () => {
+      window.removeEventListener("inkboard:toggle-bullet", onToggleBullet);
+      window.removeEventListener("inkboard:toggle-numbered", onToggleNumbered);
+    };
+  }, [doc, objectId]);
+
   if (object?.type !== "text") return null;
   const vp = renderer.getViewport();
   const height = textHeight(object);
@@ -154,12 +188,15 @@ export function TextEditorOverlay({
         onInput={(e) => {
           const ytext = doc.getTextHandle(objectId);
           if (!ytext) return;
-          spliceText(
-            doc,
-            objectId,
-            ytext,
-            (e.target as HTMLTextAreaElement).value,
-          );
+          const area = e.target as HTMLTextAreaElement;
+          const converted = handleBulletInput(area.value, area.selectionStart);
+          if (converted) {
+            area.value = converted.text;
+            spliceText(doc, objectId, ytext, converted.text);
+            area.setSelectionRange(converted.cursor, converted.cursor);
+          } else {
+            spliceText(doc, objectId, ytext, area.value);
+          }
           force((n) => n + 1);
         }}
         onKeyDown={(e) => {
@@ -168,6 +205,38 @@ export function TextEditorOverlay({
           if (e.key === "Escape") {
             e.preventDefault();
             onFinish();
+            return;
+          }
+          const area = areaRef.current;
+          const ytext = doc.getTextHandle(objectId);
+          if (!area || !ytext) return;
+          if (
+            e.key === "Enter"
+            && !e.shiftKey
+            && area.selectionStart === area.selectionEnd
+          ) {
+            const next = handleListEnter(area.value, area.selectionStart);
+            if (next) {
+              e.preventDefault();
+              area.value = next.text;
+              spliceText(doc, objectId, ytext, next.text);
+              area.setSelectionRange(next.cursor, next.cursor);
+              force((n) => n + 1);
+            }
+            return;
+          }
+          if (
+            e.key === "Backspace"
+            && area.selectionStart === area.selectionEnd
+          ) {
+            const next = handleListBackspace(area.value, area.selectionStart);
+            if (next) {
+              e.preventDefault();
+              area.value = next.text;
+              spliceText(doc, objectId, ytext, next.text);
+              area.setSelectionRange(next.cursor, next.cursor);
+              force((n) => n + 1);
+            }
           }
         }}
         onPointerDown={(e) => e.stopPropagation()}

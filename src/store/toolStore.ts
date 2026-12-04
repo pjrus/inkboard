@@ -86,6 +86,8 @@ export interface SelectionCommands {
   adjustFontSize: (direction: 1 | -1) => void;
   setAlign: (align: TextAlign) => void;
   setTextBackground: (color?: string) => void;
+  toggleBulletList: () => void;
+  toggleNumberedList: () => void;
   /** Rotate the whole selection about its shared centre, in radians. */
   rotate: (angleDelta: number) => void;
   /** Enter inline editing on the single selected text box. */
@@ -114,6 +116,9 @@ interface ToolState extends ToolPreferences {
   /** Whether the secondary Text formatting toolbar below the main toolbar is visible. */
   textToolbarOpen: boolean;
   setTextToolbarOpen: (open: boolean) => void;
+  /** Whether newly created text boxes start with a bullet or numbered list item. */
+  textListMode: "none" | "bullet" | "numbered";
+  setTextListMode: (mode: "none" | "bullet" | "numbered") => void;
   /** Active table cell editor target, if any. */
   editingTableCell: { tableId: string; row: number; col: number; } | null;
   setEditingTableCell: (
@@ -222,6 +227,8 @@ export const useToolStore = create<ToolState>((set, get) => ({
   setEditingTextId: (editingTextId) => set({ editingTextId }),
   textToolbarOpen: false,
   setTextToolbarOpen: (textToolbarOpen) => set({ textToolbarOpen }),
+  textListMode: "none",
+  setTextListMode: (textListMode) => set({ textListMode }),
   editingTableCell: null,
   setEditingTableCell: (editingTableCell) => set({ editingTableCell }),
   croppingImageId: null,

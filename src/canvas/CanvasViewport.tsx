@@ -79,6 +79,7 @@ export function CanvasViewport({
             color: s.textColor,
             textAlign: s.textAlign,
             backgroundColor: s.textBackgroundColor,
+            listMode: s.textListMode,
           };
         },
         stylusSeen: () => store.getState().stylusSeen,
@@ -104,6 +105,8 @@ export function CanvasViewport({
       adjustFontSize: (d) => controller.adjustSelectionFontSize(d),
       setAlign: (a) => controller.setSelectionAlign(a),
       setTextBackground: (c) => controller.setSelectionTextBackground(c),
+      toggleBulletList: () => controller.toggleSelectionBulletList(),
+      toggleNumberedList: () => controller.toggleSelectionNumberedList(),
       rotate: (angle) => controller.rotateSelection(angle),
       editText: () => controller.editSelectedText(),
       editTableCell: () => controller.editSelectedTableCell(),
