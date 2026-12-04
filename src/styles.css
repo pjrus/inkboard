@@ -1845,32 +1845,6 @@ button {
 }
 
 /* ---- insert table popover & inline cell editor ------------------------ */
-.table-popover {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 176px;
-  padding: 2px;
-}
-
-.table-popover-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text);
-}
-
-.table-popover-dims {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--accent);
-  background: var(--accent-soft);
-  padding: 1px 6px;
-  border-radius: 6px;
-}
-
 .table-grid-picker {
   display: flex;
   flex-direction: column;
@@ -1883,8 +1857,8 @@ button {
 }
 
 .table-grid-cell {
-  width: 24px;
-  height: 20px;
+  flex: 1;
+  height: 22px;
   padding: 0;
   border-radius: 4px;
   border: 1px solid var(--border);
@@ -1907,10 +1881,8 @@ button {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding-top: 6px;
-  border-top: 1px solid var(--border);
   font-size: 12px;
-  color: var(--text-muted);
+  color: var(--text);
   cursor: pointer;
 }
 

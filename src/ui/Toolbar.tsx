@@ -229,6 +229,35 @@ export function Toolbar({
             </div>
           );
         })}
+        {/* Table icon button right after Text (T) */}
+        <div className="tb-anchor">
+          <button
+            type="button"
+            className={"tb-tool-btn" + (tablePopoverOpen ? " active" : "")}
+            aria-label="Insert Table"
+            title="Insert Table"
+            aria-haspopup="dialog"
+            aria-expanded={tablePopoverOpen}
+            onClick={() => {
+              setOpenPopover(null);
+              setTablePopoverOpen((prev) => !prev);
+            }}
+          >
+            <TableIcon />
+          </button>
+          {tablePopoverOpen && (
+            <Popover
+              open={true}
+              onClose={() => setTablePopoverOpen(false)}
+              label="Insert table"
+            >
+              <TablePopover
+                onInsert={onInsertTable}
+                onClose={() => setTablePopoverOpen(false)}
+              />
+            </Popover>
+          )}
+        </div>
       </div>
 
       {/* Toolbar stroke thickness (or contextual selection controls) */}
@@ -289,45 +318,16 @@ export function Toolbar({
 
       <span className="tb-sep" />
 
-      {/* Insert Table, PDF and Menu */}
+      {/* PDF and Menu */}
       <div className="tb-group">
-        <div className="tb-anchor">
-          <button
-            type="button"
-            className={"tb-btn tb-btn-text"
-              + (tablePopoverOpen ? " active" : "")}
-            title="Insert Table"
-            aria-haspopup="dialog"
-            aria-expanded={tablePopoverOpen}
-            onClick={() => {
-              setOpenPopover(null);
-              setTablePopoverOpen((prev) => !prev);
-            }}
-          >
-            <TableIcon />
-            <span>Table</span>
-          </button>
-          {tablePopoverOpen && (
-            <Popover
-              open={true}
-              onClose={() => setTablePopoverOpen(false)}
-              label="Insert table"
-            >
-              <TablePopover
-                onInsert={onInsertTable}
-                onClose={() => setTablePopoverOpen(false)}
-              />
-            </Popover>
-          )}
-        </div>
         <button
           type="button"
-          className="tb-btn tb-btn-text"
+          className="tb-btn"
+          aria-label="Insert PDF"
           title="Insert PDF"
           onClick={() => fileRef.current?.click()}
         >
           <PdfIcon />
-          <span>Insert PDF</span>
         </button>
         <input
           ref={fileRef}
