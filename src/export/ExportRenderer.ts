@@ -367,21 +367,23 @@ async function drawTable(
 
         if (style?.runs && style.runs.length > 0) {
           const offsets = mapLineOffsets(raw, lines);
-          const underlineThickness = Math.max(0.75, cellFontSize * 0.06 * g.scale);
-          const underlineOffset = Math.max(1, cellFontSize * 0.12);
           for (let i = 0; i < lines.length; i++) {
             const line = lines[i];
             if (line === "") continue;
             const slices = sliceRuns(style.runs, offsets[i], line.length);
             const resolved = await Promise.all(
               slices.map(async (run) => {
-                const font = await resources.font(cellFontFamily, {
+                const runFontFamily = run.fontFamily ?? cellFontFamily;
+                const runFontSize = run.fontSize ?? cellFontSize;
+                const runSize = runFontSize * g.scale;
+                const runColor = run.color ? pdfColor(run.color) : cellColor;
+                const font = await resources.font(runFontFamily, {
                   bold: Boolean(run.bold || isHeader),
                   italic: Boolean(run.italic),
                 });
                 const text = safeText(font, run.text);
-                const worldW = font.widthOfTextAtSize(text, size) / g.scale;
-                return { run, font, text, worldW };
+                const worldW = font.widthOfTextAtSize(text, runSize) / g.scale;
+                return { run, font, text, worldW, runSize, runFontSize, runColor };
               }),
             );
             const totalWorldW = resolved.reduce((s, x) => s + x.worldW, 0);
@@ -400,17 +402,19 @@ async function drawTable(
               page.drawText(item.text, {
                 x: pos.x,
                 y: pos.y,
-                size,
+                size: item.runSize,
                 font: item.font,
-                color: cellColor,
+                color: item.runColor,
                 rotate: pdfRotation(angle),
               });
               if (item.run.underline) {
+                const uOffset = Math.max(1, item.runFontSize * 0.12);
+                const uThick = Math.max(0.75, item.runFontSize * 0.06 * g.scale);
                 page.drawLine({
-                  start: mapPt(cursorX, baseY + underlineOffset),
-                  end: mapPt(cursorX + item.worldW, baseY + underlineOffset),
-                  thickness: underlineThickness,
-                  color: cellColor,
+                  start: mapPt(cursorX, baseY + uOffset),
+                  end: mapPt(cursorX + item.worldW, baseY + uOffset),
+                  thickness: uThick,
+                  color: item.runColor,
                 });
               }
               cursorX += item.worldW;

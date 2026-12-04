@@ -1,12 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CanvasDocument } from "../document/crdt";
-import type { TableObject, Viewport } from "../document/schema";
+import type { FontFamilyId, TableObject, Viewport } from "../document/schema";
 import { useToolStore } from "../store/toolStore";
 import { getFont } from "../text/fonts";
+import { nextFontSizeStep } from "../text/textCommands";
 import {
   activeFormatInRange,
+  activeRunStyleInRange,
   EMPTY_FORMAT,
   type InlineFormatKey,
+  type InlineRunAttrs,
 } from "../text/textFormatting";
 import type { CanvasRenderer } from "./CanvasRenderer";
 import {
@@ -109,10 +112,12 @@ export function TableCellEditorOverlay({
     const store = useToolStore.getState();
     store.setHasTableTextSelection(false);
     store.setActiveTableTextFormat(EMPTY_FORMAT);
+    store.setActiveTableTextStyle(null);
     return () => {
       const s = useToolStore.getState();
       s.setHasTableTextSelection(false);
       s.setActiveTableTextFormat(EMPTY_FORMAT);
+      s.setActiveTableTextStyle(null);
     };
   }, [doc, tableId, row, col]);
 
@@ -125,9 +130,10 @@ export function TableCellEditorOverlay({
     }
     if (highlighted && area) {
       const o = doc.get(tableId);
-      const runs = o?.type === "table"
-        ? getCellStyle(o, row, col)?.runs
+      const cellStyle = o?.type === "table"
+        ? getCellStyle(o, row, col)
         : undefined;
+      const runs = cellStyle?.runs;
       const fmt = activeFormatInRange(
         runs,
         area.selectionStart,
@@ -141,12 +147,38 @@ export function TableCellEditorOverlay({
       ) {
         store.setActiveTableTextFormat(fmt);
       }
-    } else if (
-      store.activeTableTextFormat.bold
-      || store.activeTableTextFormat.italic
-      || store.activeTableTextFormat.underline
-    ) {
-      store.setActiveTableTextFormat(EMPTY_FORMAT);
+      if (o?.type === "table") {
+        const rangeStyle = activeRunStyleInRange(
+          runs,
+          area.selectionStart,
+          area.selectionEnd,
+          {
+            fontFamily: cellStyle?.fontFamily ?? o.fontFamily,
+            fontSize: cellStyle?.fontSize ?? o.fontSize,
+            color: cellStyle?.color ?? o.color,
+          },
+        );
+        const prev = store.activeTableTextStyle;
+        if (
+          !prev
+          || prev.fontFamily !== rangeStyle.fontFamily
+          || prev.fontSize !== rangeStyle.fontSize
+          || prev.color !== rangeStyle.color
+        ) {
+          store.setActiveTableTextStyle(rangeStyle);
+        }
+      }
+    } else {
+      if (
+        store.activeTableTextFormat.bold
+        || store.activeTableTextFormat.italic
+        || store.activeTableTextFormat.underline
+      ) {
+        store.setActiveTableTextFormat(EMPTY_FORMAT);
+      }
+      if (store.activeTableTextStyle !== null) {
+        store.setActiveTableTextStyle(null);
+      }
     }
   };
 
@@ -156,12 +188,54 @@ export function TableCellEditorOverlay({
     if (!area || o?.type !== "table") return;
     const start = area.selectionStart;
     const end = area.selectionEnd;
-    if (end <= start) return;
+    if (end <= start) {
+      const cur = getCellStyle(o, row, col)?.[format];
+      doc.setTableCellTypingStyle(tableId, row, col, { [format]: !cur });
+      area.focus({ preventScroll: true });
+      force((n) => n + 1);
+      return;
+    }
     const runs = getCellStyle(o, row, col)?.runs;
     const current = activeFormatInRange(runs, start, end);
     doc.formatTableCellText(tableId, row, col, start, end - start, {
       [format]: current[format] ? null : true,
     });
+    area.focus({ preventScroll: true });
+    area.setSelectionRange(start, end);
+    syncSelectionState();
+    force((n) => n + 1);
+  };
+
+  const applySelectionAttrs = (detail: {
+    fontFamily?: FontFamilyId;
+    fontSize?: number;
+    fontSizeDirection?: 1 | -1;
+    color?: string;
+  }) => {
+    const area = areaRef.current;
+    const o = doc.get(tableId);
+    if (!area || o?.type !== "table") return;
+    const start = area.selectionStart;
+    const end = area.selectionEnd;
+    if (end <= start) return;
+    const cellStyle = getCellStyle(o, row, col);
+    const attrs: InlineRunAttrs = {};
+    if (detail.fontFamily !== undefined) attrs.fontFamily = detail.fontFamily;
+    if (detail.color !== undefined) attrs.color = detail.color;
+    if (detail.fontSize !== undefined) {
+      attrs.fontSize = detail.fontSize;
+    } else if (detail.fontSizeDirection !== undefined) {
+      const rangeStyle = activeRunStyleInRange(cellStyle?.runs, start, end, {
+        fontFamily: cellStyle?.fontFamily ?? o.fontFamily,
+        fontSize: cellStyle?.fontSize ?? o.fontSize,
+        color: cellStyle?.color ?? o.color,
+      });
+      const baseSize = rangeStyle.fontSize
+        ?? cellStyle?.fontSize
+        ?? o.fontSize;
+      attrs.fontSize = nextFontSizeStep(baseSize, detail.fontSizeDirection);
+    }
+    doc.formatTableCellText(tableId, row, col, start, end - start, attrs);
     area.focus({ preventScroll: true });
     area.setSelectionRange(start, end);
     syncSelectionState();
@@ -180,15 +254,34 @@ export function TableCellEditorOverlay({
         ?.format;
       if (format) applyInlineFormat(format);
     };
+    const onFormatSelection = (ev: Event) => {
+      const detail = (
+        ev as CustomEvent<{
+          fontFamily?: FontFamilyId;
+          fontSize?: number;
+          fontSizeDirection?: 1 | -1;
+          color?: string;
+        }>
+      ).detail;
+      if (detail) applySelectionAttrs(detail);
+    };
     document.addEventListener("selectionchange", onSelectionChange);
     window.addEventListener("pointerup", onPointerUp);
     window.addEventListener("inkboard:toggle-table-format", onToggleFormat);
+    window.addEventListener(
+      "inkboard:format-table-selection",
+      onFormatSelection,
+    );
     return () => {
       document.removeEventListener("selectionchange", onSelectionChange);
       window.removeEventListener("pointerup", onPointerUp);
       window.removeEventListener(
         "inkboard:toggle-table-format",
         onToggleFormat,
+      );
+      window.removeEventListener(
+        "inkboard:format-table-selection",
+        onFormatSelection,
       );
     };
   }, [doc, tableId, row, col]);
@@ -234,6 +327,11 @@ export function TableCellEditorOverlay({
             <span
               key={idx}
               style={{
+                fontFamily: run.fontFamily
+                  ? getFont(run.fontFamily).stack
+                  : undefined,
+                fontSize: run.fontSize ?? undefined,
+                color: run.color ?? undefined,
                 fontWeight: run.bold ? 700 : baseWeight,
                 fontStyle: run.italic ? "italic" : "normal",
                 textDecoration: run.underline ? "underline" : "none",

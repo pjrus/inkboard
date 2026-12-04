@@ -4,14 +4,17 @@ import { objectCenter, rotatePoint } from "../canvas/transform";
 import { nextFontSizeStep } from "../text/textCommands";
 import {
   formatRuns,
-  type InlineFormatKey,
+  type InlineRunAttrs,
+  normalizeRuns,
   runsFromDelta,
   spliceRuns,
+  type TypingStyle,
 } from "../text/textFormatting";
 import { DEFAULT_BACKGROUND, legacyBackground } from "../theme/canvasTheme";
 import { newId } from "./ids";
 import type {
   CanvasObject,
+  FontFamilyId,
   ImageCrop,
   ImageObject,
   PDFDocumentMetadata,
@@ -20,6 +23,7 @@ import type {
   TableCellStyle,
   TableObject,
   TextObject,
+  TextRun,
 } from "./schema";
 import { nextWidthStep } from "./strokeCommands";
 
@@ -312,11 +316,37 @@ export class CanvasDocument {
     const currentStyles = m.get("cellStyles") as
       | (TableCellStyle | null)[]
       | undefined;
+    const cellStyle = currentStyles?.[idx] ?? undefined;
+    const hasCellTyping = Boolean(
+      cellStyle
+        && (cellStyle.bold
+          || cellStyle.italic
+          || cellStyle.underline
+          || cellStyle.fontFamily
+          || cellStyle.fontSize
+          || cellStyle.color),
+    );
     let nextStyles: (TableCellStyle | null)[] | undefined;
-    if (currentStyles && currentStyles[idx]?.runs) {
-      const updatedRuns = spliceRuns(currentStyles[idx]!.runs, prevValue, value);
-      nextStyles = currentStyles.slice();
-      const updatedCell: TableCellStyle = { ...currentStyles[idx]! };
+    if (cellStyle?.runs || hasCellTyping) {
+      const typingStyle: TypingStyle = {
+        bold: cellStyle?.bold,
+        italic: cellStyle?.italic,
+        underline: cellStyle?.underline,
+        fontFamily: cellStyle?.fontFamily,
+        fontSize: cellStyle?.fontSize,
+        color: cellStyle?.color,
+      };
+      const updatedRuns = spliceRuns(
+        cellStyle?.runs,
+        prevValue,
+        value,
+        typingStyle,
+      );
+      nextStyles = currentStyles
+        ? currentStyles.slice()
+        : Array.from({ length: rows * cols }, () => null);
+      while (nextStyles.length < rows * cols) nextStyles.push(null);
+      const updatedCell: TableCellStyle = { ...(cellStyle ?? {}) };
       if (updatedRuns) updatedCell.runs = updatedRuns;
       else delete updatedCell.runs;
       nextStyles[idx] = Object.keys(updatedCell).length > 0
@@ -334,6 +364,70 @@ export class CanvasDocument {
     };
     if (grouped) this.transactGrouped(fn);
     else this.transact(fn);
+  }
+
+  /**
+   * Update a cell's active typing defaults (font, fontSize, bold, italic, underline)
+   * used for newly typed characters. Existing text in the cell preserves its own
+   * font/size by pinning unstyled runs to the previous effective style.
+   */
+  setTableCellTypingStyle(
+    id: string,
+    row: number,
+    col: number,
+    patch: Partial<
+      Pick<
+        TableCellStyle,
+        "fontFamily" | "fontSize" | "bold" | "italic" | "underline"
+      >
+    >,
+  ): void {
+    const m = this.objects.get(id);
+    if (!m || m.get("type") !== "table") return;
+    const rows = m.get("rows") as number;
+    const cols = m.get("cols") as number;
+    if (row < 0 || row >= rows || col < 0 || col >= cols) return;
+    const idx = row * cols + col;
+    const cells = (m.get("cells") as string[]) ?? [];
+    const text = cells[idx] ?? "";
+    const existing = m.get("cellStyles") as
+      | (TableCellStyle | null)[]
+      | undefined;
+    const cur = existing?.[idx] ?? undefined;
+    const prevFont = cur?.fontFamily ?? (m.get("fontFamily") as FontFamilyId);
+    const prevSize = cur?.fontSize ?? (m.get("fontSize") as number);
+
+    let runs: TextRun[] | undefined = cur?.runs
+      ? cur.runs.map((r) => ({ ...r }))
+      : undefined;
+
+    const pinFont = patch.fontFamily !== undefined
+      && patch.fontFamily !== prevFont;
+    const pinSize = patch.fontSize !== undefined && patch.fontSize !== prevSize;
+    if (text.length > 0 && (pinFont || pinSize)) {
+      const source: TextRun[] = runs && runs.length > 0 ? runs : [{ text }];
+      runs = normalizeRuns(
+        source.map((r) => ({
+          ...r,
+          ...(pinFont && !r.fontFamily ? { fontFamily: prevFont } : {}),
+          ...(pinSize && !r.fontSize ? { fontSize: prevSize } : {}),
+        })),
+      );
+    }
+
+    const nextPatch: Partial<TableCellStyle> = {
+      ...(patch.fontFamily !== undefined ? { fontFamily: patch.fontFamily } : {}),
+      ...(patch.fontSize !== undefined ? { fontSize: patch.fontSize } : {}),
+      ...(patch.bold !== undefined ? { bold: patch.bold || undefined } : {}),
+      ...(patch.italic !== undefined
+        ? { italic: patch.italic || undefined }
+        : {}),
+      ...(patch.underline !== undefined
+        ? { underline: patch.underline || undefined }
+        : {}),
+      ...(pinFont || pinSize ? { runs } : {}),
+    };
+    this.setTableCellStyle(id, row, col, nextPatch);
   }
 
   /** Update per-cell style overrides (fill, alignment, font, size, colour) in one undo step. */
@@ -378,14 +472,14 @@ export class CanvasDocument {
     });
   }
 
-  /** Apply inline bold/italic/underline formatting to a character range in a table cell. */
+  /** Apply inline formatting (bold, italic, underline, font, size, colour) to a character range in a table cell. */
   formatTableCellText(
     id: string,
     row: number,
     col: number,
     index: number,
     length: number,
-    attrs: Partial<Record<InlineFormatKey, boolean | null>>,
+    attrs: InlineRunAttrs,
   ): void {
     if (length <= 0) return;
     const m = this.objects.get(id);
@@ -404,7 +498,7 @@ export class CanvasDocument {
     this.setTableCellStyle(id, row, col, { runs: nextRuns });
   }
 
-  /** Step a table cell's font size to the next/previous preset in one undo step. */
+  /** Step a table cell's active typing font size to the next/previous preset in one undo step. */
   adjustTableCellFontSize(
     id: string,
     row: number,
@@ -422,7 +516,7 @@ export class CanvasDocument {
       | undefined;
     const currentSize = existing?.[idx]?.fontSize
       ?? (m.get("fontSize") as number);
-    this.setTableCellStyle(id, row, col, {
+    this.setTableCellTypingStyle(id, row, col, {
       fontSize: nextFontSizeStep(currentSize, direction),
     });
   }

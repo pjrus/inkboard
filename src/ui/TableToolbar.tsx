@@ -16,6 +16,7 @@ import {
 } from "../store/toolStore";
 import { FONTS, getFont } from "../text/fonts";
 import { FONT_SIZE_PRESETS } from "../text/textCommands";
+import type { InlineFormatKey, InlineFormatState } from "../text/textFormatting";
 import {
   AlignCenterIcon,
   AlignLeftIcon,
@@ -29,7 +30,15 @@ const TOP_CLEARANCE_PX = 84;
 const EDGE_MARGIN_PX = 12;
 
 type TableSelectionLevel = "table" | "cell" | "text";
-type SubMenu = "tableBg" | "cellBg" | "font" | "fontSize" | "textColor" | null;
+type SubMenu =
+  | "tableBg"
+  | "cellBg"
+  | "cellFont"
+  | "cellFontSize"
+  | "textFont"
+  | "textFontSize"
+  | "textColor"
+  | null;
 
 const ALIGN_OPTIONS: {
   value: TextAlign;
@@ -51,8 +60,10 @@ interface Props {
  *
  * Mirrors TextToolbar's contextual pattern across three selection levels:
  * 1. Whole table selected -> table structure & fill options (rows, cols, header, table fill, delete).
- * 2. Specific cell selected / focused (no text highlighted) -> cell options (cell fill, alignment, clear, table).
- * 3. Internal cell text highlighted -> text formatting options (font, font size +/-, bold, italic, underline, colour).
+ * 2. Specific cell selected / focused (no text highlighted) -> cell options (typing font, size,
+ *    bold/italic/underline defaults for new characters, cell fill, alignment, clear, table).
+ * 3. Internal cell text highlighted -> range-only text formatting options (font, font size +/-,
+ *    bold, italic, underline, colour).
  */
 export function TableToolbar({ doc, renderer }: Props) {
   const canvasMode = useToolStore((s) => s.canvasMode);
@@ -62,6 +73,7 @@ export function TableToolbar({ doc, renderer }: Props) {
   const editingTableCell = useToolStore((s) => s.editingTableCell);
   const hasTableTextSelection = useToolStore((s) => s.hasTableTextSelection);
   const activeFormat = useToolStore((s) => s.activeTableTextFormat);
+  const activeTextStyle = useToolStore((s) => s.activeTableTextStyle);
   const cropping = useToolStore((s) => s.croppingImageId);
 
   const ref = useRef<HTMLDivElement>(null);
@@ -177,12 +189,193 @@ export function TableToolbar({ doc, renderer }: Props) {
   const cellFont: FontFamilyId = cellStyle?.fontFamily ?? obj.fontFamily;
   const cellFontSize = cellStyle?.fontSize ?? obj.fontSize;
   const cellColor = cellStyle?.color ?? obj.color;
+  const cellTypingFormat: InlineFormatState = {
+    bold: Boolean(cellStyle?.bold),
+    italic: Boolean(cellStyle?.italic),
+    underline: Boolean(cellStyle?.underline),
+  };
+
+  // Highlighted range style (null means mixed across highlighted runs)
+  const rangeFont = activeTextStyle ? activeTextStyle.fontFamily : cellFont;
+  const rangeFontSize = activeTextStyle
+    ? activeTextStyle.fontSize
+    : cellFontSize;
+  const rangeColor = activeTextStyle ? activeTextStyle.color : cellColor;
 
   const ariaLabel = level === "text"
     ? "Table text formatting"
     : level === "cell"
     ? "Table cell options"
     : "Table options";
+
+  const renderFontPicker = (
+    menuKey: "cellFont" | "textFont",
+    currentFont: FontFamilyId | null,
+    label: string,
+    onPick: (f: FontFamilyId) => void,
+  ) => {
+    const mixed = currentFont === null;
+    const open = openMenu === menuKey;
+    return (
+      <div className="tb-anchor">
+        <button
+          type="button"
+          className="tb-btn tb-btn-wide tb-btn-text"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-label={`${label}: ${
+            mixed ? "mixed" : getFont(currentFont).label
+          }`}
+          title={label}
+          onClick={() => setOpenMenu(open ? null : menuKey)}
+        >
+          <span
+            className="font-name"
+            style={mixed
+              ? undefined
+              : { fontFamily: getFont(currentFont).stack }}
+          >
+            {mixed ? "Mixed" : getFont(currentFont).label}
+          </span>
+          <ChevronIcon />
+        </button>
+        <Popover
+          open={open}
+          onClose={() => setOpenMenu(null)}
+          label="Choose font"
+        >
+          <div className="font-list" role="radiogroup" aria-label={label}>
+            {FONTS.map((f) => {
+              const selected = !mixed && f.id === currentFont;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  className={"font-row" + (selected ? " selected" : "")}
+                  style={{ fontFamily: f.stack }}
+                  onClick={() => {
+                    onPick(f.id);
+                    setOpenMenu(null);
+                  }}
+                >
+                  {f.label}
+                </button>
+              );
+            })}
+          </div>
+        </Popover>
+      </div>
+    );
+  };
+
+  const renderFontSizeControl = (
+    menuKey: "cellFontSize" | "textFontSize",
+    currentSize: number | null,
+    label: string,
+    onSet: (size: number) => void,
+    onStep: (dir: 1 | -1) => void,
+  ) => {
+    const mixed = currentSize === null;
+    const open = openMenu === menuKey;
+    return (
+      <div className="tb-anchor font-size-control">
+        <div className="stepper" role="group" aria-label={label}>
+          <button
+            type="button"
+            aria-label="Smaller text"
+            title="Smaller text"
+            onClick={() => onStep(-1)}
+          >
+            &minus;
+          </button>
+          <button
+            type="button"
+            className="stepper-value stepper-menu"
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            aria-label={`${label}: ${mixed ? "mixed" : currentSize}`}
+            title={label}
+            onClick={() => setOpenMenu(open ? null : menuKey)}
+          >
+            {mixed ? "Mixed" : currentSize}
+            <ChevronIcon />
+          </button>
+          <button
+            type="button"
+            aria-label="Larger text"
+            title="Larger text"
+            onClick={() => onStep(1)}
+          >
+            +
+          </button>
+        </div>
+        <Popover
+          open={open}
+          onClose={() => setOpenMenu(null)}
+          label="Choose font size"
+        >
+          <div className="size-grid" role="radiogroup" aria-label={label}>
+            {FONT_SIZE_PRESETS.map((p) => (
+              <button
+                key={p}
+                type="button"
+                role="radio"
+                aria-checked={!mixed && p === currentSize}
+                className={"size-btn"
+                  + (!mixed && p === currentSize ? " selected" : "")}
+                onClick={() => {
+                  onSet(p);
+                  setOpenMenu(null);
+                }}
+              >
+                {p}
+              </button>
+            ))}
+          </div>
+        </Popover>
+      </div>
+    );
+  };
+
+  const renderStyleButtons = (
+    fmt: InlineFormatState,
+    onToggle: (key: InlineFormatKey) => void,
+  ) => (
+    <div className="tb-group" role="group" aria-label="Text style">
+      <button
+        type="button"
+        className={"tb-btn tb-style-btn" + (fmt.bold ? " active" : "")}
+        aria-pressed={fmt.bold}
+        aria-label="Bold (Cmd+B)"
+        title="Bold (Cmd+B)"
+        onClick={() => onToggle("bold")}
+      >
+        <strong>B</strong>
+      </button>
+      <button
+        type="button"
+        className={"tb-btn tb-style-btn" + (fmt.italic ? " active" : "")}
+        aria-pressed={fmt.italic}
+        aria-label="Italic (Cmd+I)"
+        title="Italic (Cmd+I)"
+        onClick={() => onToggle("italic")}
+      >
+        <em>I</em>
+      </button>
+      <button
+        type="button"
+        className={"tb-btn tb-style-btn" + (fmt.underline ? " active" : "")}
+        aria-pressed={fmt.underline}
+        aria-label="Underline (Cmd+U)"
+        title="Underline (Cmd+U)"
+        onClick={() => onToggle("underline")}
+      >
+        <span className="tb-underline-glyph">U</span>
+      </button>
+    </div>
+  );
 
   const renderBgPicker = (
     menuKey: "tableBg" | "cellBg",
@@ -284,171 +477,41 @@ export function TableToolbar({ doc, renderer }: Props) {
     >
       {level === "text" && (
         <>
-          <div className="tb-anchor">
-            <button
-              type="button"
-              className="tb-btn tb-btn-wide tb-btn-text"
-              aria-haspopup="dialog"
-              aria-expanded={openMenu === "font"}
-              aria-label={`Font: ${getFont(cellFont).label}`}
-              title="Font"
-              onClick={() => setOpenMenu(openMenu === "font" ? null : "font")}
-            >
-              <span
-                className="font-name"
-                style={{ fontFamily: getFont(cellFont).stack }}
-              >
-                {getFont(cellFont).label}
-              </span>
-              <ChevronIcon />
-            </button>
-            <Popover
-              open={openMenu === "font"}
-              onClose={() => setOpenMenu(null)}
-              label="Choose font"
-            >
-              <div className="font-list" role="radiogroup" aria-label="Font">
-                {FONTS.map((f) => {
-                  const selected = f.id === cellFont;
-                  return (
-                    <button
-                      key={f.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      className={"font-row" + (selected ? " selected" : "")}
-                      style={{ fontFamily: f.stack }}
-                      onClick={() => {
-                        commands?.setTableCellFont(f.id);
-                        setOpenMenu(null);
-                      }}
-                    >
-                      {f.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </Popover>
-          </div>
-
+          {renderFontPicker(
+            "textFont",
+            rangeFont,
+            "Selected text font",
+            (f) => commands?.setTableTextSelectionFont(f),
+          )}
           <span className="tb-sep" />
-
-          <div className="tb-anchor font-size-control">
-            <div className="stepper" role="group" aria-label="Font size">
-              <button
-                type="button"
-                aria-label="Smaller text"
-                title="Smaller text"
-                onClick={() => commands?.adjustTableCellFontSize(-1)}
-              >
-                &minus;
-              </button>
-              <button
-                type="button"
-                className="stepper-value stepper-menu"
-                aria-haspopup="dialog"
-                aria-expanded={openMenu === "fontSize"}
-                aria-label={`Font size: ${cellFontSize}`}
-                title="Font size"
-                onClick={() =>
-                  setOpenMenu(openMenu === "fontSize" ? null : "fontSize")}
-              >
-                {cellFontSize}
-                <ChevronIcon />
-              </button>
-              <button
-                type="button"
-                aria-label="Larger text"
-                title="Larger text"
-                onClick={() => commands?.adjustTableCellFontSize(1)}
-              >
-                +
-              </button>
-            </div>
-            <Popover
-              open={openMenu === "fontSize"}
-              onClose={() => setOpenMenu(null)}
-              label="Choose font size"
-            >
-              <div
-                className="size-grid"
-                role="radiogroup"
-                aria-label="Font size"
-              >
-                {FONT_SIZE_PRESETS.map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    role="radio"
-                    aria-checked={p === cellFontSize}
-                    className={"size-btn"
-                      + (p === cellFontSize ? " selected" : "")}
-                    onClick={() => {
-                      commands?.setTableCellFontSize(p);
-                      setOpenMenu(null);
-                    }}
-                  >
-                    {p}
-                  </button>
-                ))}
-              </div>
-            </Popover>
-          </div>
-
+          {renderFontSizeControl(
+            "textFontSize",
+            rangeFontSize,
+            "Selected text font size",
+            (s) => commands?.setTableTextSelectionFontSize(s),
+            (d) => commands?.adjustTableTextSelectionFontSize(d),
+          )}
           <span className="tb-sep" />
-
-          <div className="tb-group" role="group" aria-label="Text style">
-            <button
-              type="button"
-              className={"tb-btn tb-style-btn"
-                + (activeFormat.bold ? " active" : "")}
-              aria-pressed={activeFormat.bold}
-              aria-label="Bold (Cmd+B)"
-              title="Bold (Cmd+B)"
-              onClick={() => commands?.toggleTableTextFormat("bold")}
-            >
-              <strong>B</strong>
-            </button>
-            <button
-              type="button"
-              className={"tb-btn tb-style-btn"
-                + (activeFormat.italic ? " active" : "")}
-              aria-pressed={activeFormat.italic}
-              aria-label="Italic (Cmd+I)"
-              title="Italic (Cmd+I)"
-              onClick={() => commands?.toggleTableTextFormat("italic")}
-            >
-              <em>I</em>
-            </button>
-            <button
-              type="button"
-              className={"tb-btn tb-style-btn"
-                + (activeFormat.underline ? " active" : "")}
-              aria-pressed={activeFormat.underline}
-              aria-label="Underline (Cmd+U)"
-              title="Underline (Cmd+U)"
-              onClick={() => commands?.toggleTableTextFormat("underline")}
-            >
-              <span className="tb-underline-glyph">U</span>
-            </button>
-          </div>
-
+          {renderStyleButtons(activeFormat, (key) =>
+            commands?.toggleTableTextFormat(key))}
           <span className="tb-sep" />
-
           <div className="tb-anchor">
             <button
               type="button"
               className="tb-btn tb-btn-wide"
               aria-haspopup="dialog"
               aria-expanded={openMenu === "textColor"}
-              aria-label={`Text colour: ${cellColor}`}
+              aria-label={`Text colour: ${rangeColor ?? "mixed"}`}
               title="Text colour"
               onClick={() =>
                 setOpenMenu(openMenu === "textColor" ? null : "textColor")}
             >
               <span
-                className="swatch swatch-lg"
-                style={{ background: cellColor }}
+                className={"swatch swatch-lg"
+                  + (rangeColor === null ? " swatch-mixed" : "")}
+                style={rangeColor === null
+                  ? undefined
+                  : { background: rangeColor }}
               />
               <ChevronIcon />
             </button>
@@ -463,8 +526,8 @@ export function TableToolbar({ doc, renderer }: Props) {
                 aria-label="Text colour"
               >
                 {PALETTE.map((p) => {
-                  const selected =
-                    p.value.toLowerCase() === cellColor.toLowerCase();
+                  const selected = rangeColor !== null
+                    && p.value.toLowerCase() === rangeColor.toLowerCase();
                   return (
                     <button
                       key={p.value}
@@ -475,7 +538,7 @@ export function TableToolbar({ doc, renderer }: Props) {
                       title={p.name}
                       className={"swatch-btn" + (selected ? " selected" : "")}
                       onClick={() => {
-                        commands?.setTableCellColor(p.value);
+                        commands?.setTableTextSelectionColor(p.value);
                         setOpenMenu(null);
                       }}
                     >
@@ -491,8 +554,9 @@ export function TableToolbar({ doc, renderer }: Props) {
                 <span>Custom</span>
                 <input
                   type="color"
-                  value={cellColor}
-                  onChange={(e) => commands?.setTableCellColor(e.target.value)}
+                  value={rangeColor ?? cellColor}
+                  onChange={(e) =>
+                    commands?.setTableTextSelectionColor(e.target.value)}
                   aria-label="Custom text colour"
                 />
               </label>
@@ -503,6 +567,24 @@ export function TableToolbar({ doc, renderer }: Props) {
 
       {level === "cell" && (
         <>
+          {renderFontPicker(
+            "cellFont",
+            cellFont,
+            "Cell typing font",
+            (f) => commands?.setTableCellFont(f),
+          )}
+          <span className="tb-sep" />
+          {renderFontSizeControl(
+            "cellFontSize",
+            cellFontSize,
+            "Cell typing font size",
+            (s) => commands?.setTableCellFontSize(s),
+            (d) => commands?.adjustTableCellFontSize(d),
+          )}
+          <span className="tb-sep" />
+          {renderStyleButtons(cellTypingFormat, (key) =>
+            commands?.toggleTableCellTypingFormat(key))}
+          <span className="tb-sep" />
           {renderBgPicker("cellBg", cellBg, "Cell background", (c) =>
             commands?.setTableCellBackground(c))}
           <span className="tb-sep" />

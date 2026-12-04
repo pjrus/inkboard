@@ -146,6 +146,9 @@ export interface TextRun {
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
+  fontFamily?: FontFamilyId;
+  fontSize?: number;
+  color?: string;
 }
 
 export interface TextObject {
@@ -182,13 +185,16 @@ export const MAX_TABLE_ROWS = 20;
 export const MIN_TABLE_COLS = 1;
 export const MAX_TABLE_COLS = 12;
 
-/** Per-cell style overrides for a table cell; omitted fields inherit from the table. */
+/** Per-cell style overrides and active typing defaults for a table cell. */
 export interface TableCellStyle {
   backgroundColor?: string;
   textAlign?: TextAlign;
   fontFamily?: FontFamilyId;
   fontSize?: number;
   color?: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
   /** Optional inline formatting runs for this cell's text (omitted when plain). */
   runs?: TextRun[];
 }

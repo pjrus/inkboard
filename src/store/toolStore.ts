@@ -120,7 +120,12 @@ export interface SelectionCommands {
   setTableCellFontSize: (size: number) => void;
   adjustTableCellFontSize: (direction: 1 | -1) => void;
   setTableCellColor: (color: string) => void;
+  toggleTableCellTypingFormat: (format: InlineFormatKey) => void;
   toggleTableTextFormat: (format: InlineFormatKey) => void;
+  setTableTextSelectionFont: (font: FontFamilyId) => void;
+  setTableTextSelectionFontSize: (size: number) => void;
+  adjustTableTextSelectionFontSize: (direction: 1 | -1) => void;
+  setTableTextSelectionColor: (color: string) => void;
   clearTableCellContent: () => void;
   /** Enter interactive crop mode on the single selected image or page. */
   cropImage: () => void;
@@ -154,6 +159,19 @@ interface ToolState extends ToolPreferences {
   /** Active inline formatting across the currently highlighted table cell text range. */
   activeTableTextFormat: InlineFormatState;
   setActiveTableTextFormat: (fmt: InlineFormatState) => void;
+  /** Active font/size/colour across the currently highlighted table cell text range (null field = mixed). */
+  activeTableTextStyle: {
+    fontFamily: FontFamilyId | null;
+    fontSize: number | null;
+    color: string | null;
+  } | null;
+  setActiveTableTextStyle: (
+    style: {
+      fontFamily: FontFamilyId | null;
+      fontSize: number | null;
+      color: string | null;
+    } | null,
+  ) => void;
   /** Id of the image or PDF page currently being cropped, if any. */
   croppingImageId: string | null;
   setCroppingImageId: (id: string | null) => void;
@@ -276,6 +294,9 @@ export const useToolStore = create<ToolState>((set, get) => ({
       activeTableTextFormat: editingTableCell
         ? get().activeTableTextFormat
         : EMPTY_FORMAT,
+      activeTableTextStyle: editingTableCell
+        ? get().activeTableTextStyle
+        : null,
     }),
   hasTableTextSelection: false,
   setHasTableTextSelection: (hasTableTextSelection) =>
@@ -283,6 +304,9 @@ export const useToolStore = create<ToolState>((set, get) => ({
   activeTableTextFormat: EMPTY_FORMAT,
   setActiveTableTextFormat: (activeTableTextFormat) =>
     set({ activeTableTextFormat }),
+  activeTableTextStyle: null,
+  setActiveTableTextStyle: (activeTableTextStyle) =>
+    set({ activeTableTextStyle }),
   croppingImageId: null,
   setCroppingImageId: (croppingImageId) => set({ croppingImageId }),
 

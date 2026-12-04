@@ -823,7 +823,7 @@ export class CanvasInteractionController {
   setSelectedTableCellFont(fontFamily: FontFamilyId) {
     const target = this.activeTableCellTarget();
     if (!target) return;
-    this.doc.setTableCellStyle(target.table.id, target.row, target.col, {
+    this.doc.setTableCellTypingStyle(target.table.id, target.row, target.col, {
       fontFamily,
     });
   }
@@ -831,7 +831,7 @@ export class CanvasInteractionController {
   setSelectedTableCellFontSize(fontSize: number) {
     const target = this.activeTableCellTarget();
     if (!target) return;
-    this.doc.setTableCellStyle(target.table.id, target.row, target.col, {
+    this.doc.setTableCellTypingStyle(target.table.id, target.row, target.col, {
       fontSize,
     });
   }
@@ -855,10 +855,56 @@ export class CanvasInteractionController {
     });
   }
 
+  toggleSelectedTableCellTypingFormat(format: InlineFormatKey) {
+    const target = this.activeTableCellTarget();
+    if (!target) return;
+    const idx = target.row * target.table.cols + target.col;
+    const cur = target.table.cellStyles?.[idx]?.[format];
+    this.doc.setTableCellTypingStyle(target.table.id, target.row, target.col, {
+      [format]: !cur,
+    });
+  }
+
   toggleSelectedTableTextFormat(format: InlineFormatKey) {
     if (!this.editingTableCell) return;
     window.dispatchEvent(
       new CustomEvent("inkboard:toggle-table-format", { detail: { format } }),
+    );
+  }
+
+  setSelectedTableTextSelectionFont(fontFamily: FontFamilyId) {
+    if (!this.editingTableCell) return;
+    window.dispatchEvent(
+      new CustomEvent("inkboard:format-table-selection", {
+        detail: { fontFamily },
+      }),
+    );
+  }
+
+  setSelectedTableTextSelectionFontSize(fontSize: number) {
+    if (!this.editingTableCell) return;
+    window.dispatchEvent(
+      new CustomEvent("inkboard:format-table-selection", {
+        detail: { fontSize },
+      }),
+    );
+  }
+
+  adjustSelectedTableTextSelectionFontSize(direction: 1 | -1) {
+    if (!this.editingTableCell) return;
+    window.dispatchEvent(
+      new CustomEvent("inkboard:format-table-selection", {
+        detail: { fontSizeDirection: direction },
+      }),
+    );
+  }
+
+  setSelectedTableTextSelectionColor(color: string) {
+    if (!this.editingTableCell) return;
+    window.dispatchEvent(
+      new CustomEvent("inkboard:format-table-selection", {
+        detail: { color },
+      }),
     );
   }
 

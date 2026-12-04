@@ -1005,8 +1005,6 @@ export class CanvasRenderer {
             const cellAlign = style?.textAlign ?? "left";
             const isHeader = Boolean(table.headerRow && r === 0);
             const lineHeight = cellFontSize * 1.3;
-            const underlineThickness = Math.max(1, cellFontSize * 0.06);
-            const underlineOffset = Math.max(1, cellFontSize * 0.42);
 
             ctx.save();
             ctx.beginPath();
@@ -1029,10 +1027,14 @@ export class CanvasRenderer {
                 if (line === "") continue;
                 const slices = sliceRuns(style.runs, offsets[i], line.length);
                 const widths = slices.map((run) => {
-                  ctx.font = canvasFont(cellFontFamily, cellFontSize, {
-                    bold: run.bold || isHeader,
-                    italic: run.italic,
-                  });
+                  ctx.font = canvasFont(
+                    run.fontFamily ?? cellFontFamily,
+                    run.fontSize ?? cellFontSize,
+                    {
+                      bold: run.bold || isHeader,
+                      italic: run.italic,
+                    },
+                  );
                   return ctx.measureText(run.text).width;
                 });
                 const actualWidth = widths.reduce((sum, v) => sum + v, 0);
@@ -1049,15 +1051,22 @@ export class CanvasRenderer {
                 for (let j = 0; j < slices.length; j++) {
                   const run = slices[j];
                   const rw = widths[j];
-                  ctx.font = canvasFont(cellFontFamily, cellFontSize, {
-                    bold: run.bold || isHeader,
-                    italic: run.italic,
-                  });
+                  const runFontSize = run.fontSize ?? cellFontSize;
+                  const runColor = run.color ?? cellColor;
+                  ctx.font = canvasFont(
+                    run.fontFamily ?? cellFontFamily,
+                    runFontSize,
+                    {
+                      bold: run.bold || isHeader,
+                      italic: run.italic,
+                    },
+                  );
+                  ctx.fillStyle = runColor;
                   ctx.fillText(run.text, cursorX, lineY);
                   if (run.underline) {
-                    const uy = lineY + underlineOffset;
-                    ctx.strokeStyle = cellColor;
-                    ctx.lineWidth = underlineThickness;
+                    const uy = lineY + Math.max(1, runFontSize * 0.42);
+                    ctx.strokeStyle = runColor;
+                    ctx.lineWidth = Math.max(1, runFontSize * 0.06);
                     ctx.beginPath();
                     ctx.moveTo(cursorX, uy);
                     ctx.lineTo(cursorX + rw, uy);

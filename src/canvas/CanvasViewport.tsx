@@ -130,8 +130,18 @@ export function CanvasViewport({
       adjustTableCellFontSize: (d) =>
         controller.adjustSelectedTableCellFontSize(d),
       setTableCellColor: (c) => controller.setSelectedTableCellColor(c),
+      toggleTableCellTypingFormat: (fmt) =>
+        controller.toggleSelectedTableCellTypingFormat(fmt),
       toggleTableTextFormat: (fmt) =>
         controller.toggleSelectedTableTextFormat(fmt),
+      setTableTextSelectionFont: (f) =>
+        controller.setSelectedTableTextSelectionFont(f),
+      setTableTextSelectionFontSize: (n) =>
+        controller.setSelectedTableTextSelectionFontSize(n),
+      adjustTableTextSelectionFontSize: (d) =>
+        controller.adjustSelectedTableTextSelectionFontSize(d),
+      setTableTextSelectionColor: (c) =>
+        controller.setSelectedTableTextSelectionColor(c),
       clearTableCellContent: () => controller.clearSelectedTableCellContent(),
       cropImage: () => controller.startCropOnSelection(),
       remove: () => controller.deleteSelection(),
