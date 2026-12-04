@@ -29,6 +29,7 @@ interface ConnectedTab {
 
 interface PendingRequest {
   tabId: string;
+  ws: WebSocket;
   resolve: (value: unknown) => void;
   reject: (err: Error) => void;
   timer: ReturnType<typeof setTimeout>;
@@ -116,14 +117,18 @@ export class BridgeServer {
       req.reject(new Error("Local MCP bridge closed."));
       this.pending.delete(id);
     }
-    for (const tab of this.tabs.values()) {
-      tab.ws.close(1001, "Server shutting down");
-    }
-    this.tabs.clear();
-
     if (this.wss) {
+      for (const client of this.wss.clients) {
+        client.close(1001, "Server shutting down");
+      }
+      this.tabs.clear();
       await new Promise<void>((resolve) => this.wss!.close(() => resolve()));
       this.wss = null;
+    } else {
+      for (const tab of this.tabs.values()) {
+        tab.ws.close(1001, "Server shutting down");
+      }
+      this.tabs.clear();
     }
     if (this.httpServer) {
       await new Promise<void>((resolve) =>
@@ -162,6 +167,7 @@ export class BridgeServer {
 
       this.pending.set(requestId, {
         tabId: tab.tabId,
+        ws: tab.ws,
         resolve: resolve as (value: unknown) => void,
         reject,
         timer,
@@ -222,6 +228,12 @@ export class BridgeServer {
         return;
       }
 
+      if (!msg || typeof msg !== "object") {
+        clearTimeout(authTimer);
+        ws.close(4000, "Invalid message");
+        return;
+      }
+
       if (!authenticatedTabId) {
         if (
           msg.type !== "hello"
@@ -271,13 +283,15 @@ export class BridgeServer {
 
       if (msg.type === "response") {
         const pending = this.pending.get(msg.requestId);
-        if (!pending) return;
+        if (!pending || pending.ws !== ws) return;
         clearTimeout(pending.timer);
         this.pending.delete(msg.requestId);
         if (msg.ok) {
           pending.resolve(msg.result);
         } else {
-          pending.reject(new Error(msg.error.message));
+          pending.reject(
+            new Error(msg.error?.message ?? "Bridge request failed"),
+          );
         }
       }
     });
@@ -290,7 +304,7 @@ export class BridgeServer {
         this.tabs.delete(authenticatedTabId);
       }
       for (const [reqId, req] of this.pending) {
-        if (req.tabId === authenticatedTabId) {
+        if (req.ws === ws) {
           clearTimeout(req.timer);
           this.pending.delete(reqId);
           req.reject(

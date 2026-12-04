@@ -68,12 +68,11 @@ describe("PDFImporter", () => {
 
     expect(destroy).toHaveBeenCalledTimes(1);
     expect(getPage).toHaveBeenCalledTimes(2);
-    // Only source PDF + page 1 should have been saved before page 2 aborted.
+    // Only page 1 should have been saved before page 2 aborted (keepSource defaults to false).
     const assets = await getDB().assets.where("boardId").equals("board-1")
       .toArray();
     expect(assets.map((a) => a.id).sort()).toEqual([
       `${result.pdfDocumentId}-p1`,
-      `${result.pdfDocumentId}-src`,
     ]);
     doc.destroy();
   });

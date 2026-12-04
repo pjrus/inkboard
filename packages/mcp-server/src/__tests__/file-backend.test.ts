@@ -123,4 +123,19 @@ describe("InkboardFileBackend (.inkboard offline archives)", () => {
       /invalid archive header/,
     );
   });
+
+  it("preserves both boards on concurrent createBoard in an empty directory", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "inkboard-empty-create-"));
+    dirs.push(dir);
+    const backend = new InkboardFileBackend({ rootPath: dir });
+
+    const [b1, b2] = await Promise.all([
+      backend.createBoard({ name: "First" }),
+      backend.createBoard({ name: "Second" }),
+    ]);
+    expect(b1.id).not.toBe(b2.id);
+
+    const listed = await backend.listBoards();
+    expect(listed.map((b) => b.name).sort()).toEqual(["First", "Second"]);
+  });
 });

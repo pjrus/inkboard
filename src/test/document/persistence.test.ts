@@ -6,7 +6,7 @@ import {
 } from "../../boards/BoardRepository";
 import { CanvasDocument } from "../../document/crdt";
 import { DocumentPersistence } from "../../document/persistence";
-import { InkboardDB, setDB } from "../../storage/db";
+import { getDB, InkboardDB, setDB } from "../../storage/db";
 
 let counter = 0;
 beforeEach(() => {
@@ -168,5 +168,30 @@ describe("board persistence", () => {
     const doc2 = new CanvasDocument();
     await new DocumentPersistence(board.id, doc2).load();
     expect(doc2.getAll()).toHaveLength(3);
+  });
+
+  it("compacts safely even when a corrupt update row exists in IndexedDB", async () => {
+    const board = await boardRepository.create("CorruptCompact");
+    const doc = new CanvasDocument();
+    const p = new DocumentPersistence(board.id, doc);
+    await p.load();
+    p.start();
+    doc.addStroke(stroke(0));
+    await p.flush();
+    // Inject a corrupt update row directly into IndexedDB.
+    await getDB().updates.add({
+      boardId: board.id,
+      update: new Uint8Array([255, 255, 255, 255]),
+      createdAt: Date.now(),
+    });
+    await p.compact();
+    await p.destroy();
+
+    const rows = await getDB().updates.where("boardId").equals(board.id)
+      .toArray();
+    expect(rows).toHaveLength(1);
+    const doc2 = new CanvasDocument();
+    await new DocumentPersistence(board.id, doc2).load();
+    expect(doc2.getAll()).toHaveLength(1);
   });
 });

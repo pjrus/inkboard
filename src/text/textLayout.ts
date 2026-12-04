@@ -1,6 +1,6 @@
 import { TEXT_LINE_HEIGHT, type TextAlign } from "../document/schema";
 import { getFont } from "./fonts";
-import { listPrefix } from "./textLists";
+import { parseListLine } from "./textLists";
 
 /**
  * Text wrapping and vertical metrics.
@@ -55,20 +55,21 @@ export function lineHeightFor(fontSize: number): number {
 }
 
 /**
- * Greedy word wrap for a single paragraph, with optional hanging indent for
- * continuation lines (used for bullet items).
+ * Greedy word wrap for a single paragraph, supporting a leading first-line
+ * indent (e.g. nested list indentation) and a hanging continuation indent.
  */
 function wrapParagraph(
   paragraph: string,
   width: number,
   measure: Measure,
-  continuationIndent = 0,
+  firstIndent = 0,
+  continuationIndent = firstIndent,
 ): { text: string; indent: number; }[] {
-  if (paragraph === "") return [{ text: "", indent: 0 }];
+  if (paragraph === "") return [{ text: "", indent: firstIndent }];
   const out: { text: string; indent: number; }[] = [];
   const words = paragraph.match(/\S+\s*/g) ?? [paragraph];
   let line = "";
-  let currentIndent = 0;
+  let currentIndent = firstIndent;
   const maxWidth = () => Math.max(1, width - currentIndent);
 
   const pushLine = () => {
@@ -131,9 +132,17 @@ export function layoutText(
 
   const wrapped: { text: string; indent: number; }[] = [];
   for (const paragraph of text.split("\n")) {
-    const prefix = align === "left" ? listPrefix(paragraph) : null;
-    const indent = prefix ? Math.min(measure(prefix), width * 0.4) : 0;
-    wrapped.push(...wrapParagraph(paragraph, width, measure, indent));
+    const parsed = align === "left" ? parseListLine(paragraph) : null;
+    if (parsed) {
+      const firstIndent = Math.min(measure(parsed.indent), width * 0.45);
+      const contIndent = Math.min(measure(parsed.fullPrefix), width * 0.6);
+      const body = paragraph.slice(parsed.indent.length);
+      wrapped.push(
+        ...wrapParagraph(body, width, measure, firstIndent, contIndent),
+      );
+    } else {
+      wrapped.push(...wrapParagraph(paragraph, width, measure));
+    }
   }
 
   const lines: LineBox[] = wrapped.map(({ text: t, indent }, i) => {

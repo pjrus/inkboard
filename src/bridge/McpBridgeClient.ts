@@ -212,6 +212,7 @@ export class McpBridgeClient {
       } catch {
         return;
       }
+      if (!msg || typeof msg !== "object") return;
       if (msg.type === "hello_ack") {
         this.status = "connected";
         this.readOnly = Boolean(msg.readOnly);
@@ -413,9 +414,6 @@ export class McpBridgeClient {
           const updatedAt = Date.now();
           this.activeSession.board.updatedAt = updatedAt;
           return {
-            stateUpdateBase64: bytesToBase64(
-              Y.encodeStateAsUpdate(this.activeSession.doc.ydoc),
-            ),
             updatedAt,
           } as BridgeMethodMap[M]["result"];
         }
@@ -437,7 +435,6 @@ export class McpBridgeClient {
           });
           this.notifyBoardsChanged();
           return {
-            stateUpdateBase64: bytesToBase64(Y.encodeStateAsUpdate(doc.ydoc)),
             updatedAt,
           } as BridgeMethodMap[M]["result"];
         } finally {

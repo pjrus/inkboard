@@ -81,9 +81,23 @@ export function canvasTheme(background: string): CanvasTheme {
   return { ...(isDark(background) ? DARK : LIGHT), background };
 }
 
-/** For `#rrggbb` colours, which is all the pickers produce. */
+/** Normalize a 3- or 6-digit hex colour string into `#rrggbb`, or null if invalid. */
+export function normalizeHexColor(raw: string): string | null {
+  const s = raw.trim().replace(/^#/, "");
+  if (/^[0-9a-fA-F]{3}$/.test(s)) {
+    return `#${s[0]}${s[0]}${s[1]}${s[1]}${s[2]}${s[2]}`.toLowerCase();
+  }
+  if (/^[0-9a-fA-F]{6}$/.test(s)) {
+    return `#${s}`.toLowerCase();
+  }
+  return null;
+}
+
+/** For `#rgb` or `#rrggbb` colours, which is what the pickers produce. */
 export function isDark(hex: string): boolean {
-  const n = parseInt(hex.slice(1), 16);
+  const norm = normalizeHexColor(hex);
+  if (!norm) return false;
+  const n = parseInt(norm.slice(1), 16);
   return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) < 128;
 }
 

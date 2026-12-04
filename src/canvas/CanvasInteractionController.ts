@@ -20,8 +20,10 @@ import {
 } from "../document/schema";
 import { DEFAULT_TEXT_WIDTH } from "../document/schema";
 import type { CanvasSelection } from "../store/toolStore";
+import type { InlineFormatKey } from "../text/textFormatting";
 import { lineHeightFor } from "../text/textLayout";
 import {
+  applyLinePrefixDiff,
   BULLET_PREFIX,
   toggleBulletList,
   toggleNumberedList,
@@ -135,7 +137,9 @@ type State =
     pointerId: number;
     id: string;
     startScreenX: number;
+    startScreenY: number;
     startWidth: number;
+    rotation: number;
   }
   | {
     type: "croppingHandle";
@@ -149,7 +153,6 @@ export interface TextStyle {
   color: string;
   textAlign: TextAlign;
   backgroundColor?: string;
-  listMode?: "none" | "bullet" | "numbered";
 }
 
 export interface ControllerHost {
@@ -315,9 +318,13 @@ export class CanvasInteractionController {
       for (const id of ids) {
         const m = this.doc.objects.get(id);
         if (!m) continue;
+        const type = m.get("type");
+        if (type === "image" || type === "pdf-page") continue;
         m.set("color", color);
-        if (m.get("type") === "table") {
+        if (type === "table") {
           m.set("borderColor", color);
+          m.set("updatedAt", Date.now());
+        } else if (type === "text") {
           m.set("updatedAt", Date.now());
         }
       }
@@ -362,6 +369,14 @@ export class CanvasInteractionController {
     this.toggleSelectionList("numbered");
   }
 
+  /** Toggle bold, italic, or underline on the currently highlighted text. */
+  toggleSelectionTextFormat(format: InlineFormatKey) {
+    if (!this.editingTextId) return;
+    window.dispatchEvent(
+      new CustomEvent("inkboard:toggle-format", { detail: { format } }),
+    );
+  }
+
   private toggleSelectionList(kind: "bullet" | "numbered") {
     if (this.editingTextId) {
       window.dispatchEvent(
@@ -383,8 +398,7 @@ export class CanvasInteractionController {
         const prev = ytext.toString();
         const next = toggle(prev).text;
         if (next === prev) continue;
-        ytext.delete(0, prev.length);
-        ytext.insert(0, next);
+        applyLinePrefixDiff(ytext, prev, next);
         const m = this.doc.objects.get(id);
         if (m) m.set("updatedAt", Date.now());
       }
@@ -526,11 +540,7 @@ export class CanvasInteractionController {
         x: wp.x,
         y,
         width: DEFAULT_TEXT_WIDTH,
-        text: style.listMode === "bullet"
-          ? BULLET_PREFIX
-          : style.listMode === "numbered"
-          ? "1. "
-          : "",
+        text: "",
         fontFamily: style.fontFamily,
         fontSize: style.fontSize,
         color: style.color,
@@ -987,6 +997,18 @@ export class CanvasInteractionController {
   // ---- pointer down --------------------------------------------------
 
   private onPointerDown(e: PointerEvent) {
+    // React synthetic onPointerDown handlers live on #root (above this.el), so
+    // native pointerdown on this.el fires *before* React's stopPropagation().
+    // Ignore presses inside inline DOM editors and the floating text toolbar so
+    // mouse text selection and toolbar clicks never terminate editing.
+    const target = e.target as HTMLElement | null;
+    if (
+      target?.closest(".text-editor-host")
+      || target?.closest(".text-floating-toolbar")
+    ) {
+      return;
+    }
+
     const sp = this.screenPoint(e);
     if (e.pointerType === "pen") this.host.onStylusSeen();
 
@@ -1092,7 +1114,9 @@ export class CanvasInteractionController {
           pointerId: e.pointerId,
           id: t.id,
           startScreenX: sp.x,
+          startScreenY: sp.y,
           startWidth: t.width,
+          rotation: t.rotation ?? 0,
         };
         this.updateCursor();
         return;
@@ -1198,6 +1222,7 @@ export class CanvasInteractionController {
           && this.selectedIds.has(text.id)
           && this.isDoubleTap(sp, text.id)
         ) {
+          e.preventDefault();
           this.beginTextEdit(text.id);
           return;
         }
@@ -1359,10 +1384,11 @@ export class CanvasInteractionController {
         const events = typeof e.getCoalescedEvents === "function"
           ? e.getCoalescedEvents()
           : [e];
-        const r = this.el.getBoundingClientRect();
+        const left = e.clientX - sp.x;
+        const top = e.clientY - sp.y;
         for (const ce of events.length ? events : [e]) {
           let wp = screenToWorld(
-            { x: ce.clientX - r.left, y: ce.clientY - r.top },
+            { x: ce.clientX - left, y: ce.clientY - top },
             this.viewport,
           );
           if (ce.shiftKey && s.points.length > 0) {
@@ -1478,8 +1504,11 @@ export class CanvasInteractionController {
       }
       case "resizingText": {
         if (e.pointerId !== s.pointerId) return;
+        const dx = sp.x - s.startScreenX;
+        const dy = sp.y - s.startScreenY;
+        const projected = dx * Math.cos(s.rotation) + dy * Math.sin(s.rotation);
         const width = clampTextWidth(
-          s.startWidth + (sp.x - s.startScreenX) / this.viewport.scale,
+          s.startWidth + projected / this.viewport.scale,
         );
         this.renderer.textResize = { id: s.id, width };
         this.renderer.invalidateStatic();

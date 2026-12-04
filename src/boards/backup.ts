@@ -88,18 +88,29 @@ export async function restoreBoards(
   ) {
     throw new Error("Not an Inkboard backup");
   }
-  let offset = PREAMBLE
-    + new DataView(preamble.buffer).getUint32(MAGIC.length, true);
-  const header = JSON.parse(
-    await file.slice(PREAMBLE, offset).text(),
-  ) as BackupHeader;
+  const headerLength = new DataView(preamble.buffer).getUint32(
+    MAGIC.length,
+    true,
+  );
+  const MAX_HEADER_BYTES = 32 * 1024 * 1024;
+  if (headerLength > MAX_HEADER_BYTES || headerLength > file.size - PREAMBLE) {
+    throw new Error("Backup header is invalid");
+  }
+  let offset = PREAMBLE + headerLength;
+  const parsed: unknown = JSON.parse(await file.slice(PREAMBLE, offset).text());
+  if (!parsed || typeof parsed !== "object") {
+    throw new Error("Backup header is invalid");
+  }
+  const header = parsed as BackupHeader;
   if (header.version !== VERSION || !Array.isArray(header.boards)) {
     throw new Error(`Unsupported backup version ${header.version}`);
   }
   let end = offset;
   for (const b of header.boards) {
     if (
-      !Number.isSafeInteger(b.updateSize)
+      !b
+      || typeof b !== "object"
+      || !Number.isSafeInteger(b.updateSize)
       || b.updateSize < 0
       || !Array.isArray(b.assets)
     ) {
@@ -107,7 +118,12 @@ export async function restoreBoards(
     }
     end += b.updateSize;
     for (const a of b.assets) {
-      if (!Number.isSafeInteger(a.size) || a.size < 0) {
+      if (
+        !a
+        || typeof a !== "object"
+        || !Number.isSafeInteger(a.size)
+        || a.size < 0
+      ) {
         throw new Error("Backup header is invalid");
       }
       end += a.size;

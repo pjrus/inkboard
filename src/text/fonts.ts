@@ -46,7 +46,18 @@ export function getFont(id: string | undefined): FontDefinition {
   return (id && BY_ID.get(id as FontFamilyId)) || DEFAULT_FONT;
 }
 
+export interface FontStyleOptions {
+  bold?: boolean;
+  italic?: boolean;
+}
+
 /** A CSS `font` shorthand for canvas 2D measurement and drawing. */
-export function canvasFont(id: string | undefined, sizePx: number): string {
-  return `${sizePx}px ${getFont(id).stack}`;
+export function canvasFont(
+  id: string | undefined,
+  sizePx: number,
+  style?: FontStyleOptions,
+): string {
+  const italic = style?.italic ? "italic " : "";
+  const weight = style?.bold ? "700 " : "";
+  return `${italic}${weight}${sizePx}px ${getFont(id).stack}`;
 }

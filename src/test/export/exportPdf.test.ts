@@ -389,7 +389,7 @@ describe("PDF export", () => {
       y: 40,
       width: 240,
       text:
-        "• First bullet item that wraps onto another line cleanly\n• Second item",
+        "• First bullet item that wraps onto another line cleanly\n  ◦ Nested hollow bullet\n    ▪ Nested square bullet\n• Second item",
       fontFamily: "open-sans",
       fontSize: 18,
       color: "#1b1b1f",
@@ -405,14 +405,14 @@ describe("PDF export", () => {
     expect(pages[0].text).toContain("Second item");
   });
 
-  it("exports numbered text lists with searchable items", async () => {
+  it("exports nested numbered text lists with searchable items", async () => {
     const doc = new CanvasDocument();
     doc.addText({
       x: 40,
       y: 40,
       width: 240,
       text:
-        "1. Step one wraps cleanly onto the next line\n2. Step two\n3. Step three",
+        "1. Step one wraps cleanly onto the next line\n  1. Substep A\n  2. Substep B\n2. Step two",
       fontFamily: "open-sans",
       fontSize: 18,
       color: "#1b1b1f",
@@ -425,8 +425,33 @@ describe("PDF export", () => {
     const pages = await readBack(result.bytes);
     expect(pages).toHaveLength(1);
     expect(pages[0].text).toContain("1. Step one");
+    expect(pages[0].text).toContain("1. Substep A");
     expect(pages[0].text).toContain("2. Step two");
-    expect(pages[0].text).toContain("3. Step three");
+  });
+
+  it("exports bold, italic, and underlined text runs cleanly", async () => {
+    const doc = new CanvasDocument();
+    const t = doc.addText({
+      x: 40,
+      y: 40,
+      width: 280,
+      text: "Normal bold italic underlined",
+      fontFamily: "open-sans",
+      fontSize: 18,
+      color: "#1b1b1f",
+    });
+    doc.formatText(t.id, 7, 4, { bold: true });
+    doc.formatText(t.id, 12, 6, { italic: true });
+    doc.formatText(t.id, 19, 10, { underline: true });
+
+    const result = await exportToPDF({
+      objects: doc.getAll(),
+      boardName: "Rich Text Export",
+    });
+    expect(result.bytes.byteLength).toBeGreaterThan(0);
+    const pages = await readBack(result.bytes);
+    expect(pages).toHaveLength(1);
+    expect(pages[0].text).toContain("Normal bold italic underlined");
   });
 
   it("refuses to export an empty board with a readable message", async () => {

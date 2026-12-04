@@ -36,14 +36,19 @@ export async function inspectPDF(file: File): Promise<InspectedPDF> {
   }
   const data = await file.arrayBuffer();
   const pdf = await pdfjsLib.getDocument({ data }).promise;
-  const sizes: PageSize[] = [];
-  for (let i = 1; i <= pdf.numPages; i++) {
-    const page = await pdf.getPage(i);
-    const vp = page.getViewport({ scale: 1 });
-    sizes.push({ width: vp.width, height: vp.height });
-    page.cleanup();
+  try {
+    const sizes: PageSize[] = [];
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const page = await pdf.getPage(i);
+      const vp = page.getViewport({ scale: 1 });
+      sizes.push({ width: vp.width, height: vp.height });
+      page.cleanup();
+    }
+    return { pdf, pageCount: pdf.numPages, sizes };
+  } catch (err) {
+    await pdf.destroy();
+    throw err;
   }
-  return { pdf, pageCount: pdf.numPages, sizes };
 }
 
 export interface ImportOptions {
@@ -120,7 +125,7 @@ export async function importPDF(opts: ImportOptions): Promise<ImportResult> {
     }
 
     let sourceAssetId: string | undefined;
-    if (opts.keepSource !== false) {
+    if (opts.keepSource === true) {
       sourceAssetId = `${pdfDocumentId}-src`;
       try {
         await getDB().assets.put({

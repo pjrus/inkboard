@@ -1,16 +1,21 @@
 import { describe, expect, it } from "vitest";
+import * as Y from "yjs";
 import { layoutText } from "../../text/textLayout";
 import {
+  applyLinePrefixDiff,
   BULLET_PREFIX,
+  bulletMarkerForDepth,
   handleBulletBackspace,
   handleBulletEnter,
   handleBulletInput,
   handleListBackspace,
   handleListEnter,
+  handleListTab,
   isAllBulleted,
   isAllNumbered,
   isBulletLine,
   isNumberedLine,
+  parseListLine,
   renumberLists,
   toggleBulletList,
   toggleNumberedList,
@@ -143,5 +148,124 @@ describe("numbered list helpers", () => {
     expect(layout.lines.length).toBeGreaterThan(1);
     expect(layout.lines[0].x).toBe(0);
     expect(layout.lines[1].x).toBe(measure("1. "));
+  });
+});
+
+describe("nested lists with Tab and Shift+Tab", () => {
+  it("indents and outdents nested bullets with Tab / Shift+Tab and updates markers by depth", () => {
+    expect(bulletMarkerForDepth(0)).toBe("• ");
+    expect(bulletMarkerForDepth(1)).toBe("◦ ");
+    expect(bulletMarkerForDepth(2)).toBe("▪ ");
+    expect(bulletMarkerForDepth(3)).toBe("• ");
+
+    const base = "• Parent\n• Child";
+    const indented = handleListTab(base, 14, 14, false)!;
+    expect(indented.text).toBe("• Parent\n  ◦ Child");
+    expect(indented.selectionStart).toBe(16);
+    expect(parseListLine("  ◦ Child")?.depth).toBe(1);
+
+    // Tab again nests deeper and switches marker to ▪
+    const deeper = handleListTab(indented.text, 16, 16, false)!;
+    expect(deeper.text).toBe("• Parent\n    ▪ Child");
+    expect(parseListLine("    ▪ Child")?.depth).toBe(2);
+
+    // Shift+Tab outdents one level and switches marker back to ◦
+    const outdented = handleListTab(deeper.text, 18, 18, true)!;
+    expect(outdented.text).toBe("• Parent\n  ◦ Child");
+    expect(outdented.selectionStart).toBe(16);
+
+    // Non-list line ignores Tab
+    expect(handleListTab("Plain text", 5, 5, false)).toBeNull();
+  });
+
+  it("indents and outdents numbered lists with independent per-depth counters", () => {
+    const base = "1. First\n2. Sub A\n3. Sub B\n4. Second";
+    // Indent lines 2 and 3 together via range selection
+    const indented = handleListTab(base, 10, 22, false)!;
+    expect(indented.text).toBe("1. First\n  1. Sub A\n  2. Sub B\n2. Second");
+
+    // Outdent line 3 back to top level
+    const line3Pos = indented.text.indexOf("Sub B");
+    const outdented = handleListTab(indented.text, line3Pos, line3Pos, true)!;
+    expect(outdented.text).toBe("1. First\n  1. Sub A\n2. Sub B\n3. Second");
+  });
+
+  it("continues nested items on Enter and outdents empty nested items", () => {
+    const contBullet = handleListEnter("• Parent\n  ◦ Child", 18)!;
+    expect(contBullet.text).toBe("• Parent\n  ◦ Child\n  ◦ ");
+
+    // Enter on empty nested bullet outdents to depth 0 and restores •
+    const outdentBullet = handleListEnter("• Parent\n  ◦ ", 13)!;
+    expect(outdentBullet.text).toBe("• Parent\n• ");
+
+    // Enter on nested numbered item continues at same depth
+    const contNum = handleListEnter("1. Parent\n  1. Child", 20)!;
+    expect(contNum.text).toBe("1. Parent\n  1. Child\n  2. ");
+
+    // Enter on empty nested numbered item outdents and renumbers
+    const outdentNum = handleListEnter("1. Parent\n  1. Child\n  2. ", 26)!;
+    expect(outdentNum.text).toBe("1. Parent\n  1. Child\n2. ");
+  });
+
+  it("outdents nested items on Backspace right after the prefix", () => {
+    const outBullet = handleListBackspace("• Parent\n  ◦ Child", 13)!;
+    expect(outBullet.text).toBe("• Parent\n• Child");
+    expect(outBullet.cursor).toBe(11);
+
+    const outNum = handleListBackspace("1. Parent\n  1. Child", 15)!;
+    expect(outNum.text).toBe("1. Parent\n2. Child");
+    expect(outNum.cursor).toBe(13);
+  });
+
+  it("indents both first line and hanging wraps for nested list items in layoutText", () => {
+    const measure = (s: string) => s.length * 10;
+    const layout = layoutText(
+      "  ◦ Nested item that wraps cleanly",
+      { width: 160, fontSize: 16, fontFamily: "open-sans", align: "left" },
+      measure,
+    );
+    expect(layout.lines.length).toBeGreaterThan(1);
+    expect(layout.lines[0].text.startsWith("◦ ")).toBe(true);
+    expect(layout.lines[0].x).toBe(measure("  "));
+    expect(layout.lines[1].x).toBe(measure("  ◦ "));
+  });
+
+  it("keeps multi-line toggle and outdent selection ranges within bounds", () => {
+    const toggledOff = toggleBulletList("• a\n• b\n• c", 0, 11);
+    expect(toggledOff.text).toBe("a\nb\nc");
+    expect(toggledOff.selectionStart).toBe(0);
+    expect(toggledOff.selectionEnd).toBe(toggledOff.text.length);
+
+    const outdented = handleListTab("  ◦ a\n  ◦ b\n  ◦ c", 0, 17, true)!;
+    expect(outdented.text).toBe("• a\n• b\n• c");
+    expect(outdented.selectionStart).toBe(0);
+    expect(outdented.selectionEnd).toBe(outdented.text.length);
+  });
+
+  it("preserves Y.Text inline formatting when toggling lists via applyLinePrefixDiff", () => {
+    const ydoc = new Y.Doc();
+    const ytext = ydoc.getText("t");
+    ytext.insert(0, "Alpha", { bold: true });
+    ytext.insert(5, "\n", { bold: null });
+    ytext.insert(6, "Beta", { italic: true });
+
+    const prev = ytext.toString();
+    const next = toggleBulletList(prev).text;
+    applyLinePrefixDiff(ytext, prev, next);
+
+    expect(ytext.toString()).toBe("• Alpha\n• Beta");
+    const delta = ytext.toDelta() as Array<{
+      insert: string;
+      attributes?: Record<string, unknown>;
+    }>;
+    expect(
+      delta.some((op) => op.insert === "Alpha" && op.attributes?.bold === true),
+    ).toBe(true);
+    expect(
+      delta.some((op) =>
+        op.insert === "Beta" && op.attributes?.italic === true
+      ),
+    ).toBe(true);
+    ydoc.destroy();
   });
 });

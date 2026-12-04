@@ -9,7 +9,7 @@ import type { Bounds, PenTool, StrokePoint } from "../document/schema";
 export function strokeOptions(
   tool: PenTool,
   width: number,
-  _hasPressure: boolean,
+  _hasPressure = false,
 ) {
   // Never use perfect-freehand's simulated pressure: it derives width from
   // inter-point spacing, so RDP simplification on stroke commit would cause
@@ -47,7 +47,7 @@ export function strokeOutline(
   points: StrokePoint[],
   tool: PenTool,
   width: number,
-  hasPressure: boolean,
+  hasPressure = false,
 ): number[][] {
   const input = points.map((p) => [p.x, p.y, p.pressure ?? 0.5]);
   return getStroke(input, strokeOptions(tool, width, hasPressure));

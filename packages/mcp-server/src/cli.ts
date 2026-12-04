@@ -5,12 +5,13 @@ import {
   toNodeHandler,
 } from "@modelcontextprotocol/node";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
+import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { InkboardFileBackend } from "./backend/InkboardFileBackend.js";
 import { LiveBridgeBackend } from "./backend/LiveBridgeBackend.js";
 import { BridgeServer } from "./bridge/BridgeServer.js";
 import { DEFAULT_BRIDGE_PORT } from "./bridge/protocol.js";
-import { DEFAULT_MAX_ASSET_BYTES } from "./security.js";
+import { DEFAULT_MAX_ASSET_BYTES, safeTokenEquals } from "./security.js";
 import {
   createInkboardHttpHandler,
   createInkboardMcpServer,
@@ -184,6 +185,12 @@ async function main(): Promise<void> {
   let shutdown: () => Promise<void>;
 
   if (args.httpPort !== undefined) {
+    const httpToken = args.token ?? randomBytes(24).toString("hex");
+    if (!args.token) {
+      console.error(
+        `[inkboard-mcp] Generated HTTP bearer token: ${httpToken}`,
+      );
+    }
     const mcpHandler = createInkboardHttpHandler({
       backend,
       readOnly: args.readOnly,
@@ -197,6 +204,16 @@ async function main(): Promise<void> {
       if (pathname !== "/mcp") {
         res.writeHead(404, { "Content-Type": "text/plain" });
         res.end("Not found");
+        return;
+      }
+      const authHeader = req.headers.authorization ?? "";
+      const match = /^Bearer\s+(.+)$/i.exec(authHeader);
+      if (!match || !safeTokenEquals(httpToken, match[1].trim())) {
+        res.writeHead(401, {
+          "Content-Type": "text/plain",
+          "WWW-Authenticate": "Bearer",
+        });
+        res.end("Unauthorized");
         return;
       }
       void nodeHandler(req, res);

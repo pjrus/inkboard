@@ -2,6 +2,7 @@ import * as Y from "yjs";
 import { computeBoundsFlat } from "../canvas/strokeGeometry";
 import { objectCenter, rotatePoint } from "../canvas/transform";
 import { nextFontSizeStep } from "../text/textCommands";
+import { runsFromDelta } from "../text/textFormatting";
 import { DEFAULT_BACKGROUND, legacyBackground } from "../theme/canvasTheme";
 import { newId } from "./ids";
 import type {
@@ -117,16 +118,25 @@ export class CanvasDocument {
     strokes: number;
     text: number;
     images: number;
+    tables: number;
   } {
     let strokes = 0;
     let text = 0;
     let images = 0;
+    let tables = 0;
     for (const o of this.cache.values()) {
       if (o.type === "stroke") strokes++;
       else if (o.type === "text") text++;
       else if (o.type === "image") images++;
+      else if (o.type === "table") tables++;
     }
-    return { total: strokes + text + images, strokes, text, images };
+    return {
+      total: strokes + text + images + tables,
+      strokes,
+      text,
+      images,
+      tables,
+    };
   }
 
   onChange(listener: ObjectListener): () => void {
@@ -352,6 +362,26 @@ export class CanvasDocument {
     this.transactGrouped(() => m.set("updatedAt", Date.now()));
   }
 
+  /**
+   * Apply inline formatting (`bold`, `italic`, `underline`) to a character
+   * range inside a text box's `Y.Text` as one undoable step.
+   */
+  formatText(
+    id: string,
+    index: number,
+    length: number,
+    attrs: Partial<Record<"bold" | "italic" | "underline", boolean | null>>,
+  ): void {
+    if (length <= 0) return;
+    const ytext = this.getTextHandle(id);
+    const m = this.objects.get(id);
+    if (!ytext || !m) return;
+    this.transact(() => {
+      ytext.format(index, length, attrs);
+      m.set("updatedAt", Date.now());
+    });
+  }
+
   /** Apply text properties (font, size, colour, background, alignment, width) in one undo step. */
   setTextProperties(
     ids: string[],
@@ -435,7 +465,26 @@ export class CanvasDocument {
           pageNumber: undefined,
         });
         if (o.type === "text") {
-          m.set("text", new Y.Text(o.text));
+          const ytext = new Y.Text();
+          if (o.runs && o.runs.length > 0) {
+            let pos = 0;
+            for (const run of o.runs) {
+              const attrs: Record<string, true> = {};
+              if (run.bold) attrs.bold = true;
+              if (run.italic) attrs.italic = true;
+              if (run.underline) attrs.underline = true;
+              ytext.insert(
+                pos,
+                run.text,
+                Object.keys(attrs).length ? attrs : undefined,
+              );
+              pos += run.text.length;
+            }
+          } else if (o.text) {
+            ytext.insert(0, o.text);
+          }
+          m.set("text", ytext);
+          m.delete("runs");
           m.set("updatedAt", now);
         } else if (o.type === "table") {
           m.set("colWidths", o.colWidths.slice());
@@ -740,6 +789,14 @@ export class CanvasDocument {
 function toObject(m: Y.Map<unknown>): CanvasObject {
   const o = m.toJSON();
   if (o.type === "pdf-page") o.type = "image";
+  if (o.type === "text") {
+    const ytext = m.get("text");
+    if (ytext instanceof Y.Text) {
+      const runs = runsFromDelta(ytext.toDelta());
+      if (runs) o.runs = runs;
+      else delete o.runs;
+    }
+  }
   return o as CanvasObject;
 }
 

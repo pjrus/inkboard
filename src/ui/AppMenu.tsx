@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { mcpBridge } from "../bridge/McpBridgeClient";
 import { useToolStore } from "../store/toolStore";
-import { BACKGROUNDS } from "../theme/canvasTheme";
+import { BACKGROUNDS, normalizeHexColor } from "../theme/canvasTheme";
 import { BridgeIcon, ExportIcon, MenuIcon } from "./icons";
 import { Popover } from "./Popover";
 import { ThemeSelector } from "./ThemeSelector";
@@ -27,6 +27,22 @@ export function AppMenu({
     () => mcpBridge.getState().status,
   );
   const background = useToolStore((s) => s.background);
+  const [hexDraft, setHexDraft] = useState(background);
+
+  useEffect(() => {
+    setHexDraft(background);
+  }, [background]);
+
+  const commitHexDraft = () => {
+    if (!onBackground) return;
+    const norm = normalizeHexColor(hexDraft);
+    if (norm) {
+      onBackground(norm);
+      setHexDraft(norm);
+    } else {
+      setHexDraft(background);
+    }
+  };
 
   useEffect(() => {
     return mcpBridge.subscribe((s) => setBridgeStatus(s.status));
@@ -88,7 +104,8 @@ export function AppMenu({
                   aria-labelledby="background-label"
                 >
                   {BACKGROUNDS.map((b) => {
-                    const selected = b.value === background;
+                    const selected =
+                      b.value.toLowerCase() === background.toLowerCase();
                     return (
                       <button
                         key={b.value}
@@ -107,6 +124,40 @@ export function AppMenu({
                       </button>
                     );
                   })}
+                </div>
+                <div className="custom-colour">
+                  <span>Custom</span>
+                  <div className="custom-bg-controls">
+                    <input
+                      type="text"
+                      className="custom-hex-input"
+                      aria-label="Custom background hex colour"
+                      value={hexDraft}
+                      maxLength={7}
+                      spellCheck={false}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setHexDraft(val);
+                        const norm = normalizeHexColor(val);
+                        if (norm && val.trim().replace(/^#/, "").length === 6) {
+                          onBackground(norm);
+                        }
+                      }}
+                      onBlur={commitHexDraft}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          commitHexDraft();
+                        }
+                      }}
+                    />
+                    <input
+                      type="color"
+                      aria-label="Pick custom background colour"
+                      value={normalizeHexColor(background) ?? "#f3f1ec"}
+                      onChange={(e) => onBackground(e.target.value)}
+                    />
+                  </div>
                 </div>
               </div>
               <hr className="menu-divider" />

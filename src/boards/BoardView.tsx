@@ -25,7 +25,6 @@ import { McpBridgeDialog } from "../ui/McpBridgeDialog";
 import { PageSelectionBar } from "../ui/PageSelectionBar";
 import { SelectionBar } from "../ui/SelectionBar";
 import { StatusChip } from "../ui/StatusChip";
-import { TextToolbar } from "../ui/TextToolbar";
 import { Toolbar } from "../ui/Toolbar";
 import { ZoomControls } from "../ui/ZoomControls";
 import { boardRepository } from "./BoardRepository";
@@ -430,6 +429,9 @@ export function BoardView({ boardId, onBack }: Props) {
         void inspected.pdf.destroy();
         return;
       }
+      if (pendingImportRef.current) {
+        void pendingImportRef.current.inspected.pdf.destroy();
+      }
       setPendingImport({ file, inspected });
     } catch (err) {
       console.error(err);
@@ -710,7 +712,12 @@ export function BoardView({ boardId, onBack }: Props) {
         <button
           type="button"
           className="btn btn-ghost"
-          onClick={onBack}
+          onClick={async () => {
+            await sessionRef.current?.close(
+              handlesRef.current?.renderer.getViewport(),
+            );
+            onBack();
+          }}
           aria-label="Back to boards"
         >
           &larr; Boards
@@ -749,7 +756,6 @@ export function BoardView({ boardId, onBack }: Props) {
           onZoomOut={() => handlesRef.current?.controller.zoomAtCenter(1 / 1.2)}
           onResetZoom={resetZoom}
         />
-        <TextToolbar />
         <SelectionBar />
         {croppingImage?.type === "image" && (
           <CropBar

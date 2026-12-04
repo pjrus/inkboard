@@ -29,14 +29,6 @@ export function packPoints(points: StrokePoint[]): number[] {
   return flat;
 }
 
-export function unpackPoints(flat: number[]): StrokePoint[] {
-  const out: StrokePoint[] = [];
-  for (let i = 0; i + 2 < flat.length; i += 3) {
-    out.push({ x: flat[i], y: flat[i + 1], pressure: flat[i + 2] });
-  }
-  return out;
-}
-
 export function computeBoundsFlat(flat: number[], width: number): Bounds {
   let minX = Infinity;
   let minY = Infinity;
@@ -133,6 +125,11 @@ export function localRect(o: CanvasObject): Bounds {
       maxX: o.x + o.width,
       maxY: o.y + estimateTextHeight(o),
     };
+  }
+  if (o.type === "table") {
+    const width = o.colWidths.reduce((sum, w) => sum + w, 0);
+    const height = o.rowHeights.reduce((sum, h) => sum + h, 0);
+    return { minX: o.x, minY: o.y, maxX: o.x + width, maxY: o.y + height };
   }
   return { minX: o.x, minY: o.y, maxX: o.x + o.width, maxY: o.y + o.height };
 }

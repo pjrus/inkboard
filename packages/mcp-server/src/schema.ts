@@ -74,6 +74,13 @@ export interface ImageObject {
   createdAt: number;
 }
 
+export interface TextRun {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+}
+
 export interface TextObject {
   id: string;
   type: "text";
@@ -82,6 +89,7 @@ export interface TextObject {
   width: number;
   height?: number;
   text: string;
+  runs?: TextRun[];
   fontFamily: FontFamilyId;
   fontSize: number;
   color: string;
@@ -93,7 +101,34 @@ export interface TextObject {
   createdBy?: string;
 }
 
-export type CanvasObject = StrokeObject | ImageObject | TextObject;
+export interface TableObject {
+  id: string;
+  type: "table";
+  x: number;
+  y: number;
+  rows: number;
+  cols: number;
+  colWidths: number[];
+  rowHeights: number[];
+  cells: string[];
+  headerRow?: boolean;
+  borderColor: string;
+  color: string;
+  headerBackground?: string;
+  backgroundColor?: string;
+  fontFamily: FontFamilyId;
+  fontSize: number;
+  rotation?: number;
+  createdAt: number;
+  updatedAt: number;
+  createdBy?: string;
+}
+
+export type CanvasObject =
+  | StrokeObject
+  | ImageObject
+  | TextObject
+  | TableObject;
 
 export interface PDFDocumentMetadata {
   id: string;
@@ -144,7 +179,7 @@ export const getBoardSummaryInputSchema = z.object({
 
 export const queryObjectsInputSchema = z.object({
   boardId: boardIdSchema,
-  type: z.enum(["stroke", "image", "text"]).optional(),
+  type: z.enum(["stroke", "image", "text", "table"]).optional(),
   bounds: z
     .object({
       x: finiteNumberSchema,

@@ -1596,7 +1596,19 @@ button {
  * above, so it wraps exactly where the canvas renderer wraps and stays glued
  * to its box while the canvas is panned, zoomed or pinched.
  */
+.text-editor-backdrop {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow: hidden;
+  pointer-events: none;
+}
 .text-editor {
+  position: relative;
   display: block;
   margin: 0;
   padding: 0;
@@ -1611,6 +1623,18 @@ button {
   user-select: text;
   touch-action: manipulation;
   caret-color: var(--accent);
+}
+.text-editor-rich::selection {
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
+  color: transparent;
+}
+.tb-style-btn {
+  min-width: 30px;
+  font-size: 13px;
+}
+.tb-underline-glyph {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .text-editor:focus {
   outline-color: var(--accent);
@@ -2146,7 +2170,7 @@ button {
   gap: 6px;
 }
 
-/* ---- secondary text formatting toolbar -------------------------------- */
+/* ---- floating contextual textbox toolbar ------------------------------ */
 .text-toolbar {
   width: max-content;
   max-width: calc(100vw - 24px);
@@ -2160,4 +2184,37 @@ button {
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   pointer-events: auto;
+}
+
+.text-floating-toolbar {
+  position: absolute;
+  z-index: 30;
+  transform: translate(-50%, -100%);
+}
+
+.text-floating-toolbar.below {
+  transform: translate(-50%, 0);
+}
+
+.custom-bg-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.custom-hex-input {
+  width: 74px;
+  height: 28px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  outline: none;
+}
+
+.custom-hex-input:focus {
+  border-color: var(--accent);
 }

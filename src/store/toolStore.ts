@@ -11,6 +11,11 @@ import {
   type Tool,
 } from "../document/schema";
 import type { ToolPreferences } from "../storage/db";
+import {
+  EMPTY_FORMAT,
+  type InlineFormatKey,
+  type InlineFormatState,
+} from "../text/textFormatting";
 import { canvasTheme, DEFAULT_BACKGROUND } from "../theme/canvasTheme";
 
 /**
@@ -88,6 +93,7 @@ export interface SelectionCommands {
   setTextBackground: (color?: string) => void;
   toggleBulletList: () => void;
   toggleNumberedList: () => void;
+  toggleTextFormat: (format: InlineFormatKey) => void;
   /** Rotate the whole selection about its shared centre, in radians. */
   rotate: (angleDelta: number) => void;
   /** Enter inline editing on the single selected text box. */
@@ -113,12 +119,12 @@ interface ToolState extends ToolPreferences {
   /** Id of the text box with the inline editor open, if any. */
   editingTextId: string | null;
   setEditingTextId: (id: string | null) => void;
-  /** Whether the secondary Text formatting toolbar below the main toolbar is visible. */
-  textToolbarOpen: boolean;
-  setTextToolbarOpen: (open: boolean) => void;
-  /** Whether newly created text boxes start with a bullet or numbered list item. */
-  textListMode: "none" | "bullet" | "numbered";
-  setTextListMode: (mode: "none" | "bullet" | "numbered") => void;
+  /** True while the active inline text editor has a non-empty character highlight. */
+  hasTextSelection: boolean;
+  setHasTextSelection: (has: boolean) => void;
+  /** Active inline formatting across the currently highlighted text range. */
+  activeTextFormat: InlineFormatState;
+  setActiveTextFormat: (fmt: InlineFormatState) => void;
   /** Active table cell editor target, if any. */
   editingTableCell: { tableId: string; row: number; col: number; } | null;
   setEditingTableCell: (
@@ -224,11 +230,16 @@ export const useToolStore = create<ToolState>((set, get) => ({
   setSelection: (selection) => set({ selection }),
   setSelectionCommands: (selectionCommands) => set({ selectionCommands }),
   editingTextId: null,
-  setEditingTextId: (editingTextId) => set({ editingTextId }),
-  textToolbarOpen: false,
-  setTextToolbarOpen: (textToolbarOpen) => set({ textToolbarOpen }),
-  textListMode: "none",
-  setTextListMode: (textListMode) => set({ textListMode }),
+  setEditingTextId: (editingTextId) =>
+    set({
+      editingTextId,
+      hasTextSelection: editingTextId ? get().hasTextSelection : false,
+      activeTextFormat: editingTextId ? get().activeTextFormat : EMPTY_FORMAT,
+    }),
+  hasTextSelection: false,
+  setHasTextSelection: (hasTextSelection) => set({ hasTextSelection }),
+  activeTextFormat: EMPTY_FORMAT,
+  setActiveTextFormat: (activeTextFormat) => set({ activeTextFormat }),
   editingTableCell: null,
   setEditingTableCell: (editingTableCell) => set({ editingTableCell }),
   croppingImageId: null,
@@ -250,7 +261,6 @@ export const useToolStore = create<ToolState>((set, get) => ({
     const patch: Partial<ToolState> = {
       tool,
       selectedObjectId: tool === "pan" ? s.selectedObjectId : null,
-      textToolbarOpen: tool === "text",
     };
     if (tool === "highlighter") {
       const idx = s.highlighterThicknessIndex ?? 1;
@@ -276,7 +286,7 @@ export const useToolStore = create<ToolState>((set, get) => ({
     set({
       canvasMode,
       selection: canvasMode === "view" ? null : get().selection,
-      textToolbarOpen: canvasMode === "view" ? false : get().textToolbarOpen,
+      hasTextSelection: canvasMode === "view" ? false : get().hasTextSelection,
     });
   },
   /**

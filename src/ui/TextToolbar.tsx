@@ -1,4 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { CanvasRenderer } from "../canvas/CanvasRenderer";
+import { transformedBounds } from "../canvas/transform";
+import type { CanvasDocument } from "../document/crdt";
+import type { TextObject, Viewport } from "../document/schema";
 import { useToolStore } from "../store/toolStore";
 import { ColourPicker } from "./ColourPicker";
 import { FontSelector } from "./FontSelector";
@@ -7,109 +11,208 @@ import { BulletListIcon, NumberedListIcon } from "./icons";
 import { TextAlignmentControls } from "./TextAlignmentControls";
 import { TextBackgroundPicker } from "./TextBackgroundPicker";
 
+const FLOAT_GAP_PX = 14;
+const TOP_CLEARANCE_PX = 84;
+const EDGE_MARGIN_PX = 12;
+
+interface Props {
+  doc: CanvasDocument;
+  renderer: CanvasRenderer;
+}
+
 /**
- * Dedicated secondary formatting toolbar for the Text tool, rendered below the
- * main toolbar. Clicking outside the toolbar stack hides it while keeping the
- * Text tool active; clicking T again toggles it back open.
+ * Floating contextual menu anchored near the active textbox.
+ *
+ * - Hidden by default until a textbox is clicked/selected or focused for editing.
+ * - Swaps controls based on selection:
+ *   - No text highlighted -> textbox options (background fill, alignment, lists, delete).
+ *   - Text highlighted -> text formatting options (font, size, colour).
+ * - Preserves textarea focus and highlighted selection on toolbar interactions.
  */
-export function TextToolbar() {
-  const tool = useToolStore((s) => s.tool);
+export function TextToolbar({ doc, renderer }: Props) {
   const canvasMode = useToolStore((s) => s.canvasMode);
-  const open = useToolStore((s) => s.textToolbarOpen);
-  const setOpen = useToolStore((s) => s.setTextToolbarOpen);
   const selection = useToolStore((s) => s.selection);
   const commands = useToolStore((s) => s.selectionCommands);
   const editingTextId = useToolStore((s) => s.editingTextId);
-  const listMode = useToolStore((s) => s.textListMode);
-  const setListMode = useToolStore((s) => s.setTextListMode);
+  const hasTextSelection = useToolStore((s) => s.hasTextSelection);
+  const activeFormat = useToolStore((s) => s.activeTextFormat);
   const cropping = useToolStore((s) => s.croppingImageId);
+
   const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<
+    { left: number; top: number; placement: "above" | "below"; } | null
+  >(null);
+  const [docVersion, force] = useState(0);
 
-  const isPureTextSelection = selection !== null
-    && selection.textIds.length > 0
-    && selection.strokeIds.length === 0
-    && selection.imageIds.length === 0
-    && selection.tableIds.length === 0;
+  const soleSelectedTextId = selection !== null
+      && selection.ids.length === 1
+      && selection.textIds.length === 1
+    ? selection.textIds[0]
+    : null;
 
-  const visible = canvasMode === "edit"
-    && !cropping
-    && ((tool === "text" && open) || (tool !== "text" && isPureTextSelection));
+  const activeTextId = canvasMode === "edit" && !cropping
+    ? (editingTextId ?? soleSelectedTextId)
+    : null;
 
+  const showTextFormatting = editingTextId !== null && hasTextSelection;
+
+  // Re-render when the active textbox moves, resizes, or edits its text.
   useEffect(() => {
-    if (!visible || tool !== "text") return;
-    const onPointerDown = (e: PointerEvent) => {
-      const target = e.target as Node | null;
-      if (!target) return;
-      const stack = ref.current?.closest(".top-stack");
-      if (stack && stack.contains(target)) return;
-      setOpen(false);
-    };
-    window.addEventListener("pointerdown", onPointerDown, true);
-    return () => window.removeEventListener("pointerdown", onPointerDown, true);
-  }, [visible, tool, setOpen]);
+    if (!activeTextId) return;
+    return doc.onChange((changes) => {
+      if (changes.some((c) => c.id === activeTextId)) force((n) => n + 1);
+    });
+  }, [doc, activeTextId]);
 
-  if (!visible) return null;
+  // Anchor cleanly above (or below if near the top bar) the active textbox.
+  useLayoutEffect(() => {
+    if (!activeTextId) {
+      setPos(null);
+      return;
+    }
+    const compute = (vp: Viewport) => {
+      const obj = doc.get(activeTextId);
+      if (!obj || obj.type !== "text") {
+        setPos(null);
+        return;
+      }
+      const b = transformedBounds(obj as TextObject);
+      const { width: hostW } = renderer.getSize();
+      const centerX = ((b.minX + b.maxX) / 2) * vp.scale + vp.x;
+      const topY = b.minY * vp.scale + vp.y;
+      const bottomY = b.maxY * vp.scale + vp.y;
+
+      const menuW = ref.current?.offsetWidth ?? 260;
+      const halfW = menuW / 2;
+      const clampedX = hostW > 0
+        ? Math.max(
+          EDGE_MARGIN_PX + halfW,
+          Math.min(hostW - EDGE_MARGIN_PX - halfW, centerX),
+        )
+        : centerX;
+
+      if (topY - FLOAT_GAP_PX >= TOP_CLEARANCE_PX) {
+        setPos({
+          left: clampedX,
+          top: topY - FLOAT_GAP_PX,
+          placement: "above",
+        });
+      } else {
+        setPos({
+          left: clampedX,
+          top: bottomY + FLOAT_GAP_PX,
+          placement: "below",
+        });
+      }
+    };
+    compute(renderer.getViewport());
+    return renderer.onViewportChanged(compute);
+  }, [doc, renderer, activeTextId, showTextFormatting, docVersion]);
+
+  if (!activeTextId || !pos) return null;
 
   return (
     <div
       ref={ref}
-      className="text-toolbar"
+      className={"text-toolbar text-floating-toolbar " + pos.placement}
       role="toolbar"
-      aria-label="Text formatting"
+      aria-label={showTextFormatting ? "Text formatting" : "Textbox options"}
+      style={{ left: pos.left, top: pos.top }}
+      onPointerDown={(e) => e.stopPropagation()}
+      onMouseDown={(e) => {
+        // Keep textarea focus & highlighted selection intact when clicking
+        // toolbar buttons or swatches; allow native inputs (e.g. color picker).
+        if (!(e.target instanceof HTMLInputElement)) {
+          e.preventDefault();
+        }
+      }}
     >
-      <FontSelector />
-      <span className="tb-sep" />
-      <FontSizeSelector />
-      <span className="tb-sep" />
-      <ColourPicker mode="text" />
-      <TextBackgroundPicker />
-      <span className="tb-sep" />
-      <TextAlignmentControls />
-      <span className="tb-sep" />
-      <button
-        type="button"
-        className={"tb-btn"
-          + (!editingTextId && !isPureTextSelection && listMode === "bullet"
-            ? " active"
-            : "")}
-        aria-pressed={!editingTextId && !isPureTextSelection
-          ? listMode === "bullet"
-          : undefined}
-        aria-label="Bulleted list"
-        title="Bulleted list (or type - and space)"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => {
-          if (editingTextId || isPureTextSelection) {
-            commands?.toggleBulletList();
-          } else {
-            setListMode(listMode === "bullet" ? "none" : "bullet");
-          }
-        }}
-      >
-        <BulletListIcon />
-      </button>
-      <button
-        type="button"
-        className={"tb-btn"
-          + (!editingTextId && !isPureTextSelection && listMode === "numbered"
-            ? " active"
-            : "")}
-        aria-pressed={!editingTextId && !isPureTextSelection
-          ? listMode === "numbered"
-          : undefined}
-        aria-label="Numbered list"
-        title="Numbered list (or type 1. and space)"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => {
-          if (editingTextId || isPureTextSelection) {
-            commands?.toggleNumberedList();
-          } else {
-            setListMode(listMode === "numbered" ? "none" : "numbered");
-          }
-        }}
-      >
-        <NumberedListIcon />
-      </button>
+      {showTextFormatting
+        ? (
+          <>
+            <FontSelector />
+            <span className="tb-sep" />
+            <FontSizeSelector />
+            <span className="tb-sep" />
+            <div
+              className="tb-group"
+              role="group"
+              aria-label="Text style"
+            >
+              <button
+                type="button"
+                className={"tb-btn tb-style-btn"
+                  + (activeFormat.bold ? " active" : "")}
+                aria-pressed={activeFormat.bold}
+                aria-label="Bold (Cmd+B)"
+                title="Bold (Cmd+B)"
+                onClick={() => commands?.toggleTextFormat("bold")}
+              >
+                <strong>B</strong>
+              </button>
+              <button
+                type="button"
+                className={"tb-btn tb-style-btn"
+                  + (activeFormat.italic ? " active" : "")}
+                aria-pressed={activeFormat.italic}
+                aria-label="Italic (Cmd+I)"
+                title="Italic (Cmd+I)"
+                onClick={() => commands?.toggleTextFormat("italic")}
+              >
+                <em>I</em>
+              </button>
+              <button
+                type="button"
+                className={"tb-btn tb-style-btn"
+                  + (activeFormat.underline ? " active" : "")}
+                aria-pressed={activeFormat.underline}
+                aria-label="Underline (Cmd+U)"
+                title="Underline (Cmd+U)"
+                onClick={() => commands?.toggleTextFormat("underline")}
+              >
+                <span className="tb-underline-glyph">U</span>
+              </button>
+            </div>
+            <span className="tb-sep" />
+            <ColourPicker mode="text" />
+          </>
+        )
+        : (
+          <>
+            <TextBackgroundPicker />
+            <span className="tb-sep" />
+            <TextAlignmentControls />
+            <span className="tb-sep" />
+            <button
+              type="button"
+              className="tb-btn"
+              aria-label="Bulleted list"
+              title="Bulleted list (or type - and space)"
+              onClick={() => commands?.toggleBulletList()}
+            >
+              <BulletListIcon />
+            </button>
+            <button
+              type="button"
+              className="tb-btn"
+              aria-label="Numbered list"
+              title="Numbered list (or type 1. and space)"
+              onClick={() => commands?.toggleNumberedList()}
+            >
+              <NumberedListIcon />
+            </button>
+            <span className="tb-sep" />
+            <button
+              type="button"
+              className="btn btn-sm btn-danger"
+              aria-label="Delete textbox"
+              title="Delete textbox"
+              onClick={() => commands?.remove()}
+            >
+              Delete
+            </button>
+          </>
+        )}
     </div>
   );
 }

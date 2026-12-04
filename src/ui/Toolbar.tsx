@@ -78,8 +78,6 @@ export function Toolbar({
 }: Props) {
   const tool = useToolStore((s) => s.tool);
   const setTool = useToolStore((s) => s.setTool);
-  const textToolbarOpen = useToolStore((s) => s.textToolbarOpen);
-  const setTextToolbarOpen = useToolStore((s) => s.setTextToolbarOpen);
   const canvasMode = useToolStore((s) => s.canvasMode);
   const canUndo = useToolStore((s) => s.canUndo);
   const canRedo = useToolStore((s) => s.canRedo);
@@ -138,11 +136,7 @@ export function Toolbar({
     if (targetTool === "text") {
       setOpenPopover(null);
       setTablePopoverOpen(false);
-      if (!active) {
-        setTool("text");
-      } else {
-        setTextToolbarOpen(!textToolbarOpen);
-      }
+      if (!active) setTool("text");
       return;
     }
     if (!active) {
@@ -194,9 +188,6 @@ export function Toolbar({
           const isPopoverOpen = t.tool === "text"
             ? false
             : openPopover === t.tool;
-          const isChevronOpen = t.tool === "text"
-            ? textToolbarOpen
-            : isPopoverOpen;
           const displayColor = t.tool === "highlighter"
             ? highlighterColor
             : t.tool === "pencil"
@@ -220,39 +211,27 @@ export function Toolbar({
                 role="radio"
                 aria-checked={active}
                 aria-haspopup={t.tool === "text" ? undefined : "dialog"}
-                aria-expanded={isChevronOpen}
+                aria-expanded={t.tool === "text" ? undefined : isPopoverOpen}
                 aria-label={`${activeLabel} (${t.key})${
-                  active
-                    ? (t.tool === "text"
-                      ? " - click to toggle text toolbar"
-                      : " - click to open options")
-                    : ""
+                  active && t.tool !== "text" ? " - click to open options" : ""
                 }`}
                 title={`${activeLabel} (${t.key})${
-                  active
-                    ? (t.tool === "text"
-                      ? " · Click to toggle text toolbar"
-                      : " · Click for options")
-                    : ""
+                  active && t.tool !== "text" ? " · Click for options" : ""
                 }`}
                 className={"tb-tool-btn" + (active ? " active" : "")}
                 onClick={() => handleToolClick(t.tool)}
               >
                 <ToolIcon color={displayColor} />
-                {active && (
+                {active && t.tool !== "text" && (
                   <span
                     className={"tb-tool-chevron"
-                      + (isChevronOpen ? " open" : "")}
+                      + (isPopoverOpen ? " open" : "")}
                     aria-hidden="true"
                     onClick={(e) => {
                       e.stopPropagation();
-                      if (t.tool === "text") {
-                        setTextToolbarOpen(!textToolbarOpen);
-                      } else {
-                        setOpenPopover((
-                          prev,
-                        ) => (prev === t.tool ? null : t.tool));
-                      }
+                      setOpenPopover((
+                        prev,
+                      ) => (prev === t.tool ? null : t.tool));
                     }}
                   >
                     <ChevronIcon />

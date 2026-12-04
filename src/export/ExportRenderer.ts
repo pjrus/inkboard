@@ -14,11 +14,7 @@ import {
   rgb,
 } from "pdf-lib";
 import { fullImageLocalRect } from "../canvas/imageCrop";
-import {
-  hasVaryingPressure,
-  strokeAlpha,
-  strokeOutline,
-} from "../canvas/strokeGeometry";
+import { strokeAlpha, strokeOutline } from "../canvas/strokeGeometry";
 import {
   cellIndex,
   TABLE_CELL_PAD_X,
@@ -41,8 +37,9 @@ import {
   unpackPoints,
 } from "../document/schema";
 import { getDB } from "../storage/db";
-import { loadFontBytes } from "../text/fontLoader";
-import { getFont } from "../text/fonts";
+import { fontVariantKey, loadFontBytes } from "../text/fontLoader";
+import { type FontStyleOptions, getFont } from "../text/fonts";
+import { mapLineOffsets, sliceRuns } from "../text/textFormatting";
 import { layoutText } from "../text/textLayout";
 import { overlaps } from "./exportBounds";
 import {
@@ -72,14 +69,15 @@ export class ExportResources {
 
   constructor(private readonly pdf: PDFDocument) {}
 
-  async font(id: FontFamilyId): Promise<PDFFont> {
-    const key = getFont(id).id;
+  async font(id: FontFamilyId, style?: FontStyleOptions): Promise<PDFFont> {
+    const family = getFont(id).id;
+    const key = `${family}:${fontVariantKey(style)}`;
     const hit = this.fonts.get(key);
     if (hit) return hit;
     // Subsetting keeps a four-font export in the tens of kilobytes; the bytes
     // are the same self-hosted files the canvas renders with, so the exported
     // PDF looks right on a machine that has none of these fonts installed.
-    const font = await this.pdf.embedFont(await loadFontBytes(key), {
+    const font = await this.pdf.embedFont(await loadFontBytes(family, style), {
       subset: true,
     });
     this.fonts.set(key, font);
@@ -208,12 +206,7 @@ async function drawImage(
 
 function drawStroke(page: PDFPage, stroke: StrokeObject, g: PageGeometry) {
   const points = unpackPoints(stroke.points);
-  const outline = strokeOutline(
-    points,
-    stroke.tool,
-    stroke.width,
-    stroke.tool !== "highlighter" && hasVaryingPressure(points),
-  );
+  const outline = strokeOutline(points, stroke.tool, stroke.width);
   if (outline.length < 3) return;
   const anchor = svgAnchor(g);
   page.drawSvgPath(outlineToSvgPath(outline, g), {
@@ -305,28 +298,58 @@ async function drawTable(
   }
 
   // Cell text
-  const font = await resources.font(table.fontFamily);
+  const regularFont = await resources.font(table.fontFamily);
+  const boldFont = table.headerRow
+    ? await resources.font(table.fontFamily, { bold: true })
+    : regularFont;
   const size = table.fontSize * g.scale;
+  const lineHeight = table.fontSize * 1.3;
   const textColor = pdfColor(table.color);
   let cy = table.y;
   for (let r = 0; r < table.rows; r++) {
     const rh = table.rowHeights[r] ?? 44;
+    const cellFont = table.headerRow && r === 0 ? boldFont : regularFont;
     let cx = table.x;
     for (let c = 0; c < table.cols; c++) {
       const cw = table.colWidths[c] ?? 140;
       const raw = table.cells[cellIndex(table.cols, r, c)] ?? "";
       if (raw !== "") {
-        const firstLine = raw.split("\n")[0];
-        const baselineY = cy + rh / 2 + table.fontSize * 0.32;
-        const pos = mapPt(cx + TABLE_CELL_PAD_X, baselineY);
-        page.drawText(safeText(font, firstLine), {
-          x: pos.x,
-          y: pos.y,
-          size,
-          font,
-          color: textColor,
-          rotate: pdfRotation(angle),
-        });
+        const p0 = mapPt(cx + 2, cy + 2);
+        const p1 = mapPt(cx + cw - 2, cy + 2);
+        const p2 = mapPt(cx + cw - 2, cy + rh - 2);
+        const p3 = mapPt(cx + 2, cy + rh - 2);
+        page.pushOperators(
+          pushGraphicsState(),
+          moveTo(p0.x, p0.y),
+          lineTo(p1.x, p1.y),
+          lineTo(p2.x, p2.y),
+          lineTo(p3.x, p3.y),
+          clip(),
+          endPath(),
+        );
+        const lines = raw.split("\n");
+        const totalTextH = lines.length * lineHeight;
+        const startY = lines.length === 1
+          ? cy + rh / 2 + table.fontSize * 0.32
+          : cy
+            + Math.max(
+              8 + table.fontSize,
+              (rh - totalTextH) / 2 + table.fontSize,
+            );
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i];
+          if (line === "") continue;
+          const pos = mapPt(cx + TABLE_CELL_PAD_X, startY + i * lineHeight);
+          page.drawText(safeText(cellFont, line), {
+            x: pos.x,
+            y: pos.y,
+            size,
+            font: cellFont,
+            color: textColor,
+            rotate: pdfRotation(angle),
+          });
+        }
+        page.pushOperators(popGraphicsState());
       }
       cx += cw;
     }
@@ -384,21 +407,73 @@ async function drawText(
       rotate: pdfRotation(angle),
     });
   }
-  for (const line of layout.lines) {
-    if (line.text === "") continue;
-    const anchor = rotatePoint(
-      { x: left + line.x, y: top + line.baseline },
-      pivot,
-      angle,
+  if (text.runs && text.runs.length > 0) {
+    const offsets = mapLineOffsets(
+      text.text,
+      layout.lines.map((l) => l.text),
     );
-    page.drawText(safeText(font, line.text), {
-      x: anchor.x,
-      y: g.pageHeight - anchor.y,
-      size,
-      font,
-      color,
-      rotate: pdfRotation(angle),
-    });
+    const underlineThickness = Math.max(0.75, size * 0.06);
+    const underlineOffset = Math.max(1, size * 0.12);
+    for (let i = 0; i < layout.lines.length; i++) {
+      const line = layout.lines[i];
+      if (line.text === "") continue;
+      const slices = sliceRuns(text.runs, offsets[i], line.text.length);
+      let cursorX = left + line.x;
+      for (const run of slices) {
+        const runFont = await resources.font(text.fontFamily, run);
+        const safe = safeText(runFont, run.text);
+        const anchor = rotatePoint(
+          { x: cursorX, y: top + line.baseline },
+          pivot,
+          angle,
+        );
+        page.drawText(safe, {
+          x: anchor.x,
+          y: g.pageHeight - anchor.y,
+          size,
+          font: runFont,
+          color,
+          rotate: pdfRotation(angle),
+        });
+        const w = safeWidth(runFont, safe, size);
+        if (run.underline) {
+          const startPt = rotatePoint(
+            { x: cursorX, y: top + line.baseline + underlineOffset },
+            pivot,
+            angle,
+          );
+          const endPt = rotatePoint(
+            { x: cursorX + w, y: top + line.baseline + underlineOffset },
+            pivot,
+            angle,
+          );
+          page.drawLine({
+            start: { x: startPt.x, y: g.pageHeight - startPt.y },
+            end: { x: endPt.x, y: g.pageHeight - endPt.y },
+            thickness: underlineThickness,
+            color,
+          });
+        }
+        cursorX += w;
+      }
+    }
+  } else {
+    for (const line of layout.lines) {
+      if (line.text === "") continue;
+      const anchor = rotatePoint(
+        { x: left + line.x, y: top + line.baseline },
+        pivot,
+        angle,
+      );
+      page.drawText(safeText(font, line.text), {
+        x: anchor.x,
+        y: g.pageHeight - anchor.y,
+        size,
+        font,
+        color,
+        rotate: pdfRotation(angle),
+      });
+    }
   }
 }
 
@@ -427,8 +502,16 @@ function safeText(font: PDFFont, text: string): string {
     font.widthOfTextAtSize(text, 12);
     return text;
   } catch {
-    // Latin-1 plus Latin Extended-A/B, which the bundled subsets cover.
-    return text.replace(/[^\u0020-\u007E\u00A0-\u024F]/g, "?");
+    // Fall back nested bullet glyphs (◦, ▪) to ASCII/bullet when a font subset
+    // lacks them, then replace any remaining unsupported glyphs with "?".
+    const normalized = text.replace(/◦/g, "o").replace(/▪/g, "-");
+    try {
+      font.widthOfTextAtSize(normalized, 12);
+      return normalized;
+    } catch {
+      // Latin-1 plus Latin Extended-A/B, which the bundled subsets cover.
+      return normalized.replace(/[^\u0020-\u007E\u00A0-\u024F]/g, "?");
+    }
   }
 }
 
