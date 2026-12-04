@@ -8,10 +8,11 @@ import {
 } from "../document/schema";
 import { getFont } from "../text/fonts";
 import {
-  handleBulletBackspace,
-  handleBulletEnter,
   handleBulletInput,
+  handleListBackspace,
+  handleListEnter,
   toggleBulletList,
+  toggleNumberedList,
 } from "../text/textLists";
 import { textHeight } from "../text/textMeasure";
 import type { CanvasRenderer } from "./CanvasRenderer";
@@ -122,18 +123,16 @@ export function TextEditorOverlay({
     area.setSelectionRange(area.value.length, area.value.length);
   }, [objectId]);
 
-  // Allow the TextToolbar bullet button to toggle bullets on the active
-  // textarea selection while preserving caret position and focus.
+  // Allow the TextToolbar list buttons to toggle bullets or numbered lists on
+  // the active textarea selection while preserving caret position and focus.
   useEffect(() => {
-    const onToggleBullet = () => {
+    const applyToggle = (
+      fn: typeof toggleBulletList,
+    ) => {
       const area = areaRef.current;
       const ytext = doc.getTextHandle(objectId);
       if (!area || !ytext) return;
-      const res = toggleBulletList(
-        area.value,
-        area.selectionStart,
-        area.selectionEnd,
-      );
+      const res = fn(area.value, area.selectionStart, area.selectionEnd);
       if (res.text === area.value) return;
       area.value = res.text;
       spliceText(doc, objectId, ytext, res.text);
@@ -141,9 +140,14 @@ export function TextEditorOverlay({
       area.setSelectionRange(res.selectionStart, res.selectionEnd);
       force((n) => n + 1);
     };
+    const onToggleBullet = () => applyToggle(toggleBulletList);
+    const onToggleNumbered = () => applyToggle(toggleNumberedList);
     window.addEventListener("inkboard:toggle-bullet", onToggleBullet);
-    return () =>
+    window.addEventListener("inkboard:toggle-numbered", onToggleNumbered);
+    return () => {
       window.removeEventListener("inkboard:toggle-bullet", onToggleBullet);
+      window.removeEventListener("inkboard:toggle-numbered", onToggleNumbered);
+    };
   }, [doc, objectId]);
 
   if (object?.type !== "text") return null;
@@ -211,7 +215,7 @@ export function TextEditorOverlay({
             && !e.shiftKey
             && area.selectionStart === area.selectionEnd
           ) {
-            const next = handleBulletEnter(area.value, area.selectionStart);
+            const next = handleListEnter(area.value, area.selectionStart);
             if (next) {
               e.preventDefault();
               area.value = next.text;
@@ -225,7 +229,7 @@ export function TextEditorOverlay({
             e.key === "Backspace"
             && area.selectionStart === area.selectionEnd
           ) {
-            const next = handleBulletBackspace(area.value, area.selectionStart);
+            const next = handleListBackspace(area.value, area.selectionStart);
             if (next) {
               e.preventDefault();
               area.value = next.text;

@@ -1,6 +1,6 @@
 import { TEXT_LINE_HEIGHT, type TextAlign } from "../document/schema";
 import { getFont } from "./fonts";
-import { BULLET_PREFIX, isBulletLine } from "./textLists";
+import { listPrefix } from "./textLists";
 
 /**
  * Text wrapping and vertical metrics.
@@ -128,13 +128,11 @@ export function layoutText(
   const align = opts.align ?? "left";
   const lineHeight = lineHeightFor(fontSize);
   const base = firstBaseline(fontFamily, fontSize);
-  const bulletIndent = align === "left" ? measure(BULLET_PREFIX) : 0;
 
   const wrapped: { text: string; indent: number; }[] = [];
   for (const paragraph of text.split("\n")) {
-    const indent = align === "left" && isBulletLine(paragraph)
-      ? Math.min(bulletIndent, width * 0.4)
-      : 0;
+    const prefix = align === "left" ? listPrefix(paragraph) : null;
+    const indent = prefix ? Math.min(measure(prefix), width * 0.4) : 0;
     wrapped.push(...wrapParagraph(paragraph, width, measure, indent));
   }
 

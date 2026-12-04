@@ -168,6 +168,16 @@ export const BulletListIcon = () => (
     <path d="M9 7h11M9 12h11M9 17h11" />
   </svg>
 );
+export const NumberedListIcon = () => (
+  <svg {...base} width={16} height={16} aria-hidden="true">
+    <path d="M10 7h10M10 12h10M10 17h10" />
+    <path d="M4 6h1.5v4M4 10h3" strokeWidth={1.5} />
+    <path
+      d="M4 15.2a1.3 1.3 0 0 1 2.4.6c0 1-2.4 1.6-2.4 2.7h2.6"
+      strokeWidth={1.5}
+    />
+  </svg>
+);
 export const MenuIcon = () => (
   <svg {...base} aria-hidden="true">
     <circle cx="12" cy="5" r="1.4" fill="currentColor" stroke="none" />

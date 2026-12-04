@@ -21,7 +21,11 @@ import {
 import { DEFAULT_TEXT_WIDTH } from "../document/schema";
 import type { CanvasSelection } from "../store/toolStore";
 import { lineHeightFor } from "../text/textLayout";
-import { BULLET_PREFIX, toggleBulletList } from "../text/textLists";
+import {
+  BULLET_PREFIX,
+  toggleBulletList,
+  toggleNumberedList,
+} from "../text/textLists";
 import type { CanvasRenderer } from "./CanvasRenderer";
 import {
   pan,
@@ -145,7 +149,7 @@ export interface TextStyle {
   color: string;
   textAlign: TextAlign;
   backgroundColor?: string;
-  bulletList?: boolean;
+  listMode?: "none" | "bullet" | "numbered";
 }
 
 export interface ControllerHost {
@@ -347,18 +351,37 @@ export class CanvasInteractionController {
    * caret/selection) or on all selected text boxes in one undoable step.
    */
   toggleSelectionBulletList() {
+    this.toggleSelectionList("bullet");
+  }
+
+  /**
+   * Toggle numbered prefixes (`1. `, `2. `, ...) on the actively edited text
+   * box or on all selected text boxes in one undoable step.
+   */
+  toggleSelectionNumberedList() {
+    this.toggleSelectionList("numbered");
+  }
+
+  private toggleSelectionList(kind: "bullet" | "numbered") {
     if (this.editingTextId) {
-      window.dispatchEvent(new CustomEvent("inkboard:toggle-bullet"));
+      window.dispatchEvent(
+        new CustomEvent(
+          kind === "bullet"
+            ? "inkboard:toggle-bullet"
+            : "inkboard:toggle-numbered",
+        ),
+      );
       return;
     }
     const ids = this.selectedIdsOfType("text");
     if (ids.length === 0) return;
+    const toggle = kind === "bullet" ? toggleBulletList : toggleNumberedList;
     this.doc.transact(() => {
       for (const id of ids) {
         const ytext = this.doc.getTextHandle(id);
         if (!ytext) continue;
         const prev = ytext.toString();
-        const next = toggleBulletList(prev).text;
+        const next = toggle(prev).text;
         if (next === prev) continue;
         ytext.delete(0, prev.length);
         ytext.insert(0, next);
@@ -503,7 +526,11 @@ export class CanvasInteractionController {
         x: wp.x,
         y,
         width: DEFAULT_TEXT_WIDTH,
-        text: style.bulletList ? BULLET_PREFIX : "",
+        text: style.listMode === "bullet"
+          ? BULLET_PREFIX
+          : style.listMode === "numbered"
+          ? "1. "
+          : "",
         fontFamily: style.fontFamily,
         fontSize: style.fontSize,
         color: style.color,
@@ -541,7 +568,9 @@ export class CanvasInteractionController {
     if (
       removeIfEmpty
       && obj?.type === "text"
-      && (obj.text.trim() === "" || obj.text.trim() === BULLET_PREFIX.trim())
+      && (obj.text.trim() === ""
+        || obj.text.trim() === BULLET_PREFIX.trim()
+        || obj.text.trim() === "1.")
     ) {
       this.doc.removeObjects([id], true);
       this.selectedIds.delete(id);

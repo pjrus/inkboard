@@ -5,9 +5,15 @@ import {
   handleBulletBackspace,
   handleBulletEnter,
   handleBulletInput,
+  handleListBackspace,
+  handleListEnter,
   isAllBulleted,
+  isAllNumbered,
   isBulletLine,
+  isNumberedLine,
+  renumberLists,
   toggleBulletList,
+  toggleNumberedList,
 } from "../../text/textLists";
 
 describe("bullet-point list helpers", () => {
@@ -73,5 +79,69 @@ describe("bullet-point list helpers", () => {
     expect(layout.lines.length).toBeGreaterThan(1);
     expect(layout.lines[0].x).toBe(0);
     expect(layout.lines[1].x).toBe(measure(BULLET_PREFIX));
+  });
+});
+
+describe("numbered list helpers", () => {
+  it("toggles numbered prefixes, converts from bullets, and toggles off", () => {
+    const added = toggleNumberedList("Alpha\nBeta\nGamma");
+    expect(added.text).toBe("1. Alpha\n2. Beta\n3. Gamma");
+    expect(isAllNumbered(added.text)).toBe(true);
+    expect(isNumberedLine("1. Alpha")).toBe(true);
+
+    // Converting bullets to numbered replaces "• " with "1. ", "2. "
+    const fromBullets = toggleNumberedList("• One\n• Two");
+    expect(fromBullets.text).toBe("1. One\n2. Two");
+
+    // Converting numbered back to bullets replaces "1. " with "• "
+    const backToBullets = toggleBulletList(fromBullets.text);
+    expect(backToBullets.text).toBe("• One\n• Two");
+
+    // Toggling off numbered list strips prefixes
+    const removed = toggleNumberedList(added.text);
+    expect(removed.text).toBe("Alpha\nBeta\nGamma");
+  });
+
+  it("auto-increments on Enter, renumbers subsequent items, and exits on empty item", () => {
+    const cont = handleListEnter("1. First", 8);
+    expect(cont).toEqual({
+      text: "1. First\n2. ",
+      cursor: 12,
+    });
+
+    // Inserting in the middle of a numbered list renumbers following lines
+    const inserted = handleListEnter("1. First\n2. Second", 8);
+    expect(inserted).toEqual({
+      text: "1. First\n2. \n3. Second",
+      cursor: 12,
+    });
+
+    // Pressing Enter on an empty numbered item exits the list
+    const exited = handleListEnter("1. First\n2. ", 12);
+    expect(exited).toEqual({
+      text: "1. First\n",
+      cursor: 9,
+    });
+  });
+
+  it("removes numbered prefix on Backspace and renumbers following items", () => {
+    const res = handleListBackspace("1. First\n2. Second\n3. Third", 12);
+    expect(res).toEqual({
+      text: "1. First\nSecond\n1. Third",
+      cursor: 9,
+    });
+    expect(renumberLists("3. A\n7. B").text).toBe("1. A\n2. B");
+  });
+
+  it("applies hanging indent to wrapped continuation lines of numbered items", () => {
+    const measure = (s: string) => s.length * 10;
+    const layout = layoutText(
+      "1. One two three four five",
+      { width: 120, fontSize: 16, fontFamily: "open-sans", align: "left" },
+      measure,
+    );
+    expect(layout.lines.length).toBeGreaterThan(1);
+    expect(layout.lines[0].x).toBe(0);
+    expect(layout.lines[1].x).toBe(measure("1. "));
   });
 });
