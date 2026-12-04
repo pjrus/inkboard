@@ -221,3 +221,9 @@ export const PlusIcon = () => (
     <path d="M12 5v14" />
   </svg>
 );
+export const TableIcon = () => (
+  <svg {...base} aria-hidden="true">
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M3 10h18M3 15h18M9 4v16M15 4v16" />
+  </svg>
+);

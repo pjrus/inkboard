@@ -5,6 +5,7 @@ import {
   type PenTool,
   type StrokeObject,
   type StrokePoint,
+  type TableObject,
   type TextObject,
   unpackPoints,
   type Viewport,
@@ -35,6 +36,13 @@ import {
   strokeOutline,
   type XY,
 } from "./strokeGeometry";
+import {
+  cellIndex,
+  TABLE_CELL_PAD_X,
+  TABLE_CELL_PAD_Y,
+  tableHeight,
+  tableWidth,
+} from "./tableGeometry";
 import {
   boundsCenter,
   objectCenter,
@@ -110,6 +118,7 @@ export class CanvasRenderer {
   private theme: CanvasTheme = canvasTheme(DEFAULT_BACKGROUND);
 
   private pages: ImageObject[] = [];
+  private tables: TableObject[] = [];
   private strokes: StrokeObject[] = [];
   private texts: TextObject[] = [];
   private pathCache = new Map<string, Path2D>();
@@ -134,6 +143,9 @@ export class CanvasRenderer {
   textResize: { id: string; width: number; } | null = null;
   /** The text box whose DOM editor is open; drawn by the overlay, not here. */
   editingTextId: string | null = null;
+  /** The table cell whose DOM editor is open, if any. */
+  editingTableCell: { tableId: string; row: number; col: number; } | null =
+    null;
   /** Temporary lasso outline in world space while the user drags. */
   lassoPath: XY[] | null = null;
   /** Active interactive crop session for an image or PDF page, if any. */
@@ -278,6 +290,14 @@ export class CanvasRenderer {
     return null;
   }
 
+  /** Top-most table under a world point, if any. */
+  hitTestTable(p: { x: number; y: number; }): TableObject | undefined {
+    for (let i = this.tables.length - 1; i >= 0; i--) {
+      if (rectContains(this.tables[i], p)) return this.tables[i];
+    }
+    return undefined;
+  }
+
   getStrokes(): StrokeObject[] {
     return this.strokes;
   }
@@ -289,6 +309,10 @@ export class CanvasRenderer {
 
   getTextsInBounds(b: Bounds): TextObject[] {
     return this.texts.filter((t) => boundsIntersect(transformedBounds(t), b));
+  }
+
+  getTablesInBounds(b: Bounds): TableObject[] {
+    return this.tables.filter((t) => boundsIntersect(transformedBounds(t), b));
   }
 
   getPagesInBounds(b: Bounds): ImageObject[] {
@@ -303,10 +327,16 @@ export class CanvasRenderer {
   }
 
   /** Every selected object, in document order. */
-  getSelectedObjects(): (StrokeObject | TextObject | ImageObject)[] {
+  getSelectedObjects(): (
+    | StrokeObject
+    | TextObject
+    | ImageObject
+    | TableObject
+  )[] {
     if (this.selectedIds.size === 0) return [];
-    const out: (StrokeObject | TextObject | ImageObject)[] = [];
+    const out: (StrokeObject | TextObject | ImageObject | TableObject)[] = [];
     for (const p of this.pages) if (this.selectedIds.has(p.id)) out.push(p);
+    for (const tb of this.tables) if (this.selectedIds.has(tb.id)) out.push(tb);
     for (const s of this.strokes) if (this.selectedIds.has(s.id)) out.push(s);
     for (const t of this.texts) {
       if (this.selectedIds.has(t.id)) out.push(this.effectiveText(t));
@@ -409,10 +439,12 @@ export class CanvasRenderer {
 
   private rebuildLists() {
     const pages: ImageObject[] = [];
+    const tables: TableObject[] = [];
     const strokes: StrokeObject[] = [];
     const texts: TextObject[] = [];
     for (const o of this.doc.getAll()) {
       if (o.type === "image") pages.push(o);
+      else if (o.type === "table") tables.push(o);
       else if (o.type === "stroke") strokes.push(o);
       else if (o.type === "text") texts.push(o);
     }
@@ -421,9 +453,11 @@ export class CanvasRenderer {
       (a, b) =>
         a.createdAt - b.createdAt || (a.pageNumber ?? 0) - (b.pageNumber ?? 0),
     );
+    tables.sort((a, b) => a.createdAt - b.createdAt);
     strokes.sort((a, b) => a.createdAt - b.createdAt);
     texts.sort((a, b) => a.createdAt - b.createdAt);
     this.pages = pages;
+    this.tables = tables;
     this.strokes = strokes;
     this.texts = texts;
   }
@@ -503,6 +537,16 @@ export class CanvasRenderer {
         page.id,
         () => this.drawPage(ctx, page, pageBounds(page, this.dragPreview)),
       );
+    }
+
+    // Layer 15: tables (above PDF pages, below ink so handwriting/highlighter
+    // can annotate on top of table cells)
+    for (const table of this.tables) {
+      const selected = hasSelection && this.selectedIds.has(table.id);
+      if (!selected && !boundsIntersect(transformedBounds(table), visible)) {
+        continue;
+      }
+      inPreview(table.id, () => this.drawTable(ctx, table));
     }
 
     // Layer 20: strokes
@@ -802,7 +846,7 @@ export class CanvasRenderer {
           pts,
           stroke.tool,
           stroke.width,
-          stroke.tool === "pen" && hasVaryingPressure(pts),
+          stroke.tool !== "highlighter" && hasVaryingPressure(pts),
         ),
       );
       this.pathCache.set(stroke.id, path);
@@ -825,6 +869,106 @@ export class CanvasRenderer {
     ctx.fill(path);
     ctx.globalCompositeOperation = "source-over";
     ctx.globalAlpha = 1;
+  }
+
+  private drawTable(ctx: CanvasRenderingContext2D, table: TableObject) {
+    const w = tableWidth(table);
+    const h = tableHeight(table);
+    this.withRotation(ctx, table.rotation ?? 0, objectCenter(table), () => {
+      ctx.save();
+
+      // Body background
+      if (table.backgroundColor && table.backgroundColor !== "transparent") {
+        ctx.fillStyle = table.backgroundColor;
+        ctx.fillRect(table.x, table.y, w, h);
+      }
+
+      // Header row shading
+      if (table.headerRow && table.rows > 0) {
+        const hh = table.rowHeights[0] ?? 44;
+        ctx.fillStyle = table.headerBackground ?? "rgba(128, 128, 128, 0.14)";
+        ctx.fillRect(table.x, table.y, w, hh);
+      }
+
+      // Grid lines and outer border
+      ctx.strokeStyle = table.borderColor;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.rect(table.x, table.y, w, h);
+
+      let accX = table.x;
+      for (let c = 0; c < table.cols - 1; c++) {
+        accX += table.colWidths[c] ?? 140;
+        ctx.moveTo(accX, table.y);
+        ctx.lineTo(accX, table.y + h);
+      }
+      let accY = table.y;
+      for (let r = 0; r < table.rows - 1; r++) {
+        accY += table.rowHeights[r] ?? 44;
+        ctx.moveTo(table.x, accY);
+        ctx.lineTo(table.x + w, accY);
+      }
+      ctx.stroke();
+
+      // Stronger divider below header row
+      if (table.headerRow && table.rows > 1) {
+        const headerY = table.y + (table.rowHeights[0] ?? 44);
+        ctx.beginPath();
+        ctx.lineWidth = 2;
+        ctx.moveTo(table.x, headerY);
+        ctx.lineTo(table.x + w, headerY);
+        ctx.stroke();
+      }
+
+      // Cell text
+      const editing = this.editingTableCell?.tableId === table.id
+        ? this.editingTableCell
+        : null;
+      const baseFont = canvasFont(table.fontFamily, table.fontSize);
+      const headerFont = `600 ${baseFont}`;
+      const lineHeight = table.fontSize * 1.3;
+
+      let cy = table.y;
+      for (let r = 0; r < table.rows; r++) {
+        const rh = table.rowHeights[r] ?? 44;
+        let cx = table.x;
+        for (let c = 0; c < table.cols; c++) {
+          const cw = table.colWidths[c] ?? 140;
+          const isEditingCell = editing !== null
+            && editing.row === r
+            && editing.col === c;
+          const text = table.cells[cellIndex(table.cols, r, c)] ?? "";
+          if (!isEditingCell && text !== "") {
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(cx + 2, cy + 2, Math.max(0, cw - 4), Math.max(0, rh - 4));
+            ctx.clip();
+            ctx.fillStyle = table.color;
+            ctx.font = table.headerRow && r === 0 ? headerFont : baseFont;
+            ctx.textAlign = "left";
+            ctx.textBaseline = "middle";
+            const lines = text.split("\n");
+            const totalTextH = lines.length * lineHeight;
+            const startY = cy + Math.max(
+              TABLE_CELL_PAD_Y + lineHeight / 2,
+              (rh - totalTextH) / 2 + lineHeight / 2,
+            );
+            for (let i = 0; i < lines.length; i++) {
+              ctx.fillText(
+                lines[i],
+                cx + TABLE_CELL_PAD_X,
+                startY + i * lineHeight,
+              );
+            }
+            ctx.restore();
+          }
+          cx += cw;
+        }
+        cy += rh;
+      }
+
+      ctx.restore();
+    });
   }
 
   /**

@@ -161,7 +161,58 @@ export interface TextObject {
   createdBy?: string;
 }
 
-export type CanvasObject = StrokeObject | ImageObject | TextObject;
+export const DEFAULT_TABLE_ROWS = 3;
+export const DEFAULT_TABLE_COLS = 3;
+export const DEFAULT_CELL_WIDTH = 140;
+export const DEFAULT_CELL_HEIGHT = 44;
+export const MIN_TABLE_ROWS = 1;
+export const MAX_TABLE_ROWS = 20;
+export const MIN_TABLE_COLS = 1;
+export const MAX_TABLE_COLS = 12;
+
+/**
+ * A structured grid table placed on the canvas.
+ *
+ * Cell text is stored row-major in `cells` (length `rows * cols`). Widths and
+ * heights are in world units so tables zoom, rotate, lasso-select and export
+ * cleanly alongside strokes, images and text boxes.
+ */
+export interface TableObject {
+  id: string;
+  type: "table";
+  x: number;
+  y: number;
+  rows: number;
+  cols: number;
+  colWidths: number[];
+  rowHeights: number[];
+  /** Row-major flat cell strings of length rows * cols. */
+  cells: string[];
+  /** Whether row 0 is styled as a shaded header row. */
+  headerRow?: boolean;
+  /** Border/grid stroke colour. */
+  borderColor: string;
+  /** Cell text colour. */
+  color: string;
+  /** Optional header row fill colour. */
+  headerBackground?: string;
+  /** Optional table body fill colour. */
+  backgroundColor?: string;
+  fontFamily: FontFamilyId;
+  /** World-space font size for cell text. */
+  fontSize: number;
+  /** Radians, clockwise on screen, about the table's centre. */
+  rotation?: number;
+  createdAt: number;
+  updatedAt: number;
+  createdBy?: string;
+}
+
+export type CanvasObject =
+  | StrokeObject
+  | ImageObject
+  | TextObject
+  | TableObject;
 
 export type PDFLayout = "vertical" | "horizontal";
 

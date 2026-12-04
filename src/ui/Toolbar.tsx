@@ -16,11 +16,13 @@ import {
   PencilIcon,
   PenIcon,
   RedoIcon,
+  TableIcon,
   TextIcon,
   UndoIcon,
 } from "./icons";
 import { ModeSwitch } from "./ModeSwitch";
 import { Popover } from "./Popover";
+import { TablePopover } from "./TablePopover";
 import { TextAlignmentControls } from "./TextAlignmentControls";
 import { TextBackgroundPicker } from "./TextBackgroundPicker";
 import { ThicknessPicker } from "./ThicknessPicker";
@@ -34,6 +36,7 @@ import { TextPopover } from "./tool-popovers/TextPopover";
 
 interface Props {
   onInsertPDF: (file: File) => void;
+  onInsertTable: (rows: number, cols: number, headerRow: boolean) => void;
   onUndo: () => void;
   onRedo: () => void;
   onExportPDF: () => void;
@@ -64,6 +67,7 @@ const TOOLS: ToolDefinition[] = [
 
 export function Toolbar({
   onInsertPDF,
+  onInsertTable,
   onUndo,
   onRedo,
   onExportPDF,
@@ -83,6 +87,7 @@ export function Toolbar({
 
   const fileRef = useRef<HTMLInputElement>(null);
   const [openPopover, setOpenPopover] = useState<Tool | null>(null);
+  const [tablePopoverOpen, setTablePopoverOpen] = useState(false);
 
   /**
    * View mode strips the toolbar back to navigation: no tools, no property
@@ -284,8 +289,37 @@ export function Toolbar({
 
       <span className="tb-sep" />
 
-      {/* PDF and Menu */}
+      {/* Insert Table, PDF and Menu */}
       <div className="tb-group">
+        <div className="tb-anchor">
+          <button
+            type="button"
+            className={"tb-btn tb-btn-text"
+              + (tablePopoverOpen ? " active" : "")}
+            title="Insert Table"
+            aria-haspopup="dialog"
+            aria-expanded={tablePopoverOpen}
+            onClick={() => {
+              setOpenPopover(null);
+              setTablePopoverOpen((prev) => !prev);
+            }}
+          >
+            <TableIcon />
+            <span>Table</span>
+          </button>
+          {tablePopoverOpen && (
+            <Popover
+              open={true}
+              onClose={() => setTablePopoverOpen(false)}
+              label="Insert table"
+            >
+              <TablePopover
+                onInsert={onInsertTable}
+                onClose={() => setTablePopoverOpen(false)}
+              />
+            </Popover>
+          )}
+        </div>
         <button
           type="button"
           className="tb-btn tb-btn-text"

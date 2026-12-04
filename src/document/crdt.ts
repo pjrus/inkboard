@@ -11,6 +11,7 @@ import type {
   PDFDocumentMetadata,
   PDFLayout,
   StrokeObject,
+  TableObject,
   TextObject,
 } from "./schema";
 import { nextWidthStep } from "./strokeCommands";
@@ -226,6 +227,85 @@ export class CanvasDocument {
     return obj;
   }
 
+  /** Add a table to the board as one undo step. */
+  addTable(
+    input: Omit<TableObject, "id" | "type" | "createdAt" | "updatedAt"> & {
+      id?: string;
+    },
+  ): TableObject {
+    const now = Date.now();
+    const obj: TableObject = {
+      ...input,
+      id: input.id ?? newId(),
+      type: "table",
+      colWidths: input.colWidths.slice(),
+      rowHeights: input.rowHeights.slice(),
+      cells: input.cells.slice(),
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.transact(() => this.objects.set(obj.id, toYMap(obj)));
+    return obj;
+  }
+
+  /** Update a single cell's text. Grouped so typing coalesces into one undo step. */
+  setTableCell(
+    id: string,
+    row: number,
+    col: number,
+    value: string,
+    grouped = true,
+  ): void {
+    const m = this.objects.get(id);
+    if (!m || m.get("type") !== "table") return;
+    const rows = m.get("rows") as number;
+    const cols = m.get("cols") as number;
+    if (row < 0 || row >= rows || col < 0 || col >= cols) return;
+    const idx = row * cols + col;
+    const current = (m.get("cells") as string[]) ?? [];
+    if (current[idx] === value) return;
+    const next = current.slice();
+    next[idx] = value;
+    const fn = () => {
+      m.set("cells", next);
+      m.set("updatedAt", Date.now());
+    };
+    if (grouped) this.transactGrouped(fn);
+    else this.transact(fn);
+  }
+
+  /** Apply structural or style updates to a table in one undo step. */
+  updateTable(
+    id: string,
+    patch: Partial<
+      Pick<
+        TableObject,
+        | "rows"
+        | "cols"
+        | "colWidths"
+        | "rowHeights"
+        | "cells"
+        | "headerRow"
+        | "borderColor"
+        | "color"
+        | "headerBackground"
+        | "backgroundColor"
+        | "fontFamily"
+        | "fontSize"
+      >
+    >,
+  ): void {
+    const m = this.objects.get(id);
+    if (!m || m.get("type") !== "table") return;
+    this.transact(() => {
+      for (const [k, v] of Object.entries(patch)) {
+        if (v === undefined) m.delete(k);
+        else m.set(k, Array.isArray(v) ? v.slice() : v);
+      }
+      m.set("updatedAt", Date.now());
+    });
+  }
+
   /** The live Y.Text behind a text object, for the inline editor to bind to. */
   getTextHandle(id: string): Y.Text | undefined {
     const m = this.objects.get(id);
@@ -339,6 +419,11 @@ export class CanvasDocument {
         if (o.type === "text") {
           m.set("text", new Y.Text(o.text));
           m.set("updatedAt", now);
+        } else if (o.type === "table") {
+          m.set("colWidths", o.colWidths.slice());
+          m.set("rowHeights", o.rowHeights.slice());
+          m.set("cells", o.cells.slice());
+          m.set("updatedAt", now);
         }
         this.objects.set(id, m);
         this.applyTranslation(id, dx, dy);
@@ -450,7 +535,9 @@ export class CanvasDocument {
           m.set("x", (m.get("x") as number) + (moved.x - centre.x));
           m.set("y", (m.get("y") as number) + (moved.y - centre.y));
           m.set("rotation", ((m.get("rotation") as number) ?? 0) + angleDelta);
-          if (obj.type === "text") m.set("updatedAt", now);
+          if (obj.type === "text" || obj.type === "table") {
+            m.set("updatedAt", now);
+          }
         }
       }
     });
@@ -509,7 +596,9 @@ export class CanvasDocument {
     }
     m.set("x", (m.get("x") as number) + dx);
     m.set("y", (m.get("y") as number) + dy);
-    if (m.get("type") === "text") m.set("updatedAt", Date.now());
+    if (m.get("type") === "text" || m.get("type") === "table") {
+      m.set("updatedAt", Date.now());
+    }
   }
 
   setPDFLayout(

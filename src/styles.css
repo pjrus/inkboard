@@ -1843,3 +1843,83 @@ button {
   color: var(--accent);
   flex-shrink: 0;
 }
+
+/* ---- insert table popover & inline cell editor ------------------------ */
+.table-popover {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 176px;
+  padding: 2px;
+}
+
+.table-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.table-popover-dims {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-soft);
+  padding: 1px 6px;
+  border-radius: 6px;
+}
+
+.table-grid-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.table-grid-row {
+  display: flex;
+  gap: 4px;
+}
+
+.table-grid-cell {
+  width: 24px;
+  height: 20px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  cursor: pointer;
+  transition: background 0.1s ease, border-color 0.1s ease;
+}
+
+.table-grid-cell.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.table-grid-cell.active.header {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.table-popover-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.table-popover-toggle input {
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.table-cell-editor {
+  box-sizing: border-box;
+  overflow: hidden;
+}
