@@ -382,7 +382,7 @@ async function drawTable(
                   italic: Boolean(run.italic),
                 });
                 const text = safeText(font, run.text);
-                const worldW = font.widthOfTextAtSize(text, runSize) / g.scale;
+                const worldW = safeWidth(font, text, runSize) / g.scale;
                 return { run, font, text, worldW, runSize, runFontSize, runColor };
               }),
             );
@@ -421,27 +421,26 @@ async function drawTable(
             }
           }
         } else {
-          const cellFont = await resources.font(
-            cellFontFamily,
-            isHeader ? { bold: true } : undefined,
-          );
+          const cellFont = await resources.font(cellFontFamily, {
+            bold: Boolean(style?.bold || isHeader),
+            italic: Boolean(style?.italic),
+          });
           for (let i = 0; i < lines.length; i++) {
             const line = lines[i];
             if (line === "") continue;
             const safe = safeText(cellFont, line);
+            const worldW = safeWidth(cellFont, safe, size) / g.scale;
             let textX = cx + TABLE_CELL_PAD_X;
-            if (cellAlign !== "left") {
-              const worldW = cellFont.widthOfTextAtSize(safe, size) / g.scale;
-              if (cellAlign === "center") {
-                textX = cx + Math.max(TABLE_CELL_PAD_X, (cw - worldW) / 2);
-              } else {
-                textX = cx + Math.max(
-                  TABLE_CELL_PAD_X,
-                  cw - TABLE_CELL_PAD_X - worldW,
-                );
-              }
+            if (cellAlign === "center") {
+              textX = cx + Math.max(TABLE_CELL_PAD_X, (cw - worldW) / 2);
+            } else if (cellAlign === "right") {
+              textX = cx + Math.max(
+                TABLE_CELL_PAD_X,
+                cw - TABLE_CELL_PAD_X - worldW,
+              );
             }
-            const pos = mapPt(textX, startY + i * lineHeight);
+            const baseY = startY + i * lineHeight;
+            const pos = mapPt(textX, baseY);
             page.drawText(safe, {
               x: pos.x,
               y: pos.y,
@@ -450,6 +449,16 @@ async function drawTable(
               color: cellColor,
               rotate: pdfRotation(angle),
             });
+            if (style?.underline) {
+              const uOffset = Math.max(1, cellFontSize * 0.12);
+              const uThick = Math.max(0.75, cellFontSize * 0.06 * g.scale);
+              page.drawLine({
+                start: mapPt(textX, baseY + uOffset),
+                end: mapPt(textX + worldW, baseY + uOffset),
+                thickness: uThick,
+                color: cellColor,
+              });
+            }
           }
         }
         page.pushOperators(popGraphicsState());
@@ -613,7 +622,13 @@ function safeText(font: PDFFont, text: string): string {
       return normalized;
     } catch {
       // Latin-1 plus Latin Extended-A/B, which the bundled subsets cover.
-      return normalized.replace(/[^\u0020-\u007E\u00A0-\u024F]/g, "?");
+      const latin = normalized.replace(/[^\u0020-\u007E\u00A0-\u024F]/g, "?");
+      try {
+        font.widthOfTextAtSize(latin, 12);
+        return latin;
+      } catch {
+        return normalized.replace(/[^\u0020-\u007E]/g, "?");
+      }
     }
   }
 }
@@ -626,26 +641,26 @@ function safeWidth(font: PDFFont, text: string, size: number): number {
   }
 }
 
-/** #rgb / #rrggbb / rgb() to a pdf-lib colour. Unknown formats render black. */
+/** #rgb / #rrggbb / #rrggbbaa / rgb() to a pdf-lib colour. Unknown formats render black. */
 export function pdfColor(css: string) {
   const c = css.trim();
   let r = 0,
     gr = 0,
     b = 0;
-  if (/^#[0-9a-f]{3}$/i.test(c)) {
+  if (/^#[0-9a-f]{3,4}$/i.test(c)) {
     r = parseInt(c[1] + c[1], 16);
     gr = parseInt(c[2] + c[2], 16);
     b = parseInt(c[3] + c[3], 16);
-  } else if (/^#[0-9a-f]{6}$/i.test(c)) {
+  } else if (/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(c)) {
     r = parseInt(c.slice(1, 3), 16);
     gr = parseInt(c.slice(3, 5), 16);
     b = parseInt(c.slice(5, 7), 16);
   } else {
     const m = c.match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/i);
     if (m) {
-      r = Number(m[1]);
-      gr = Number(m[2]);
-      b = Number(m[3]);
+      r = Math.min(255, Math.max(0, Number(m[1])));
+      gr = Math.min(255, Math.max(0, Number(m[2])));
+      b = Math.min(255, Math.max(0, Number(m[3])));
     }
   }
   return rgb(r / 255, gr / 255, b / 255);

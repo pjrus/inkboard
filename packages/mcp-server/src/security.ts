@@ -56,10 +56,19 @@ export async function resolveSandboxedPath(
   if (targetPath.includes("\0")) {
     throw new Error("Invalid path: null byte is not allowed.");
   }
-  const resolvedRoot = await realpath(path.resolve(rootDir));
-  const candidate = path.isAbsolute(targetPath)
-    ? path.resolve(targetPath)
-    : path.resolve(resolvedRoot, targetPath);
+  const rawRoot = path.resolve(rootDir);
+  const resolvedRoot = await realpath(rawRoot);
+  let candidate: string;
+  if (path.isAbsolute(targetPath)) {
+    const abs = path.resolve(targetPath);
+    if (isWithinDirectory(rawRoot, abs)) {
+      candidate = path.resolve(resolvedRoot, path.relative(rawRoot, abs));
+    } else {
+      candidate = abs;
+    }
+  } else {
+    candidate = path.resolve(resolvedRoot, targetPath);
+  }
 
   if (!isWithinDirectory(resolvedRoot, candidate)) {
     throw new Error(

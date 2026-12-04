@@ -148,7 +148,11 @@ export class LiveBridgeBackend implements BoardBackend {
     const pdfBytes = Buffer.from(res.bytesBase64, "base64");
     const safeName = pdfFileName(res.fileName.replace(/\.pdf$/i, ""));
 
-    if (resolvedOutputPath) {
+    if (resolvedOutputPath && options.outputPath && this.exportDir) {
+      resolvedOutputPath = await resolveSandboxedPath(
+        this.exportDir,
+        options.outputPath,
+      );
       await mkdir(path.dirname(resolvedOutputPath), { recursive: true });
       await writeFile(resolvedOutputPath, pdfBytes);
     }

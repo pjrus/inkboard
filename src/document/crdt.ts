@@ -239,9 +239,25 @@ export class CanvasDocument {
       updatedAt: now,
     };
     const fn = () => {
-      const m = toYMap({ ...obj, text: undefined });
+      const m = toYMap({ ...obj, text: undefined, runs: undefined });
       const ytext = new Y.Text();
-      if (obj.text) ytext.insert(0, obj.text);
+      if (obj.runs && obj.runs.length > 0) {
+        let pos = 0;
+        for (const run of obj.runs) {
+          const attrs: Record<string, boolean> = {};
+          if (run.bold) attrs.bold = true;
+          if (run.italic) attrs.italic = true;
+          if (run.underline) attrs.underline = true;
+          ytext.insert(
+            pos,
+            run.text,
+            Object.keys(attrs).length > 0 ? attrs : undefined,
+          );
+          pos += run.text.length;
+        }
+      } else if (obj.text) {
+        ytext.insert(0, obj.text);
+      }
       m.set("text", ytext);
       this.objects.set(obj.id, m);
     };

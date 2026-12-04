@@ -46,7 +46,7 @@ export async function backupBoards(only?: string[]): Promise<Blob> {
   for (const board of await db.boards.toArray()) {
     if (only && !only.includes(board.id)) continue;
     const doc = new CanvasDocument();
-    await new DocumentPersistence(board.id, doc).load();
+    await new DocumentPersistence(board.id, doc).load({ compact: false });
     // Yjs never hands out a SharedArrayBuffer.
     const update = Y.encodeStateAsUpdate(doc.ydoc) as Uint8Array<ArrayBuffer>;
     const ids = new Set(assetRefs(doc).map((r) => r.id));
@@ -121,6 +121,9 @@ export async function restoreBoards(
       if (
         !a
         || typeof a !== "object"
+        || typeof a.id !== "string"
+        || a.id.length === 0
+        || typeof a.mimeType !== "string"
         || !Number.isSafeInteger(a.size)
         || a.size < 0
       ) {
@@ -144,35 +147,52 @@ export async function restoreBoards(
   for (const b of header.boards) {
     const boardId = newId(10);
     const doc = new CanvasDocument();
-    Y.applyUpdate(
-      doc.ydoc,
-      new Uint8Array(await next(b.updateSize).arrayBuffer()),
-    );
-    // Every reference gets a fresh id, even one whose bytes are missing, so
-    // nothing can resolve to an asset owned by another board.
     const ids = new Map<string, string>();
-    doc.ydoc.transact(() => {
-      for (const r of assetRefs(doc)) {
-        if (!ids.has(r.id)) ids.set(r.id, newId());
-        r.map.set(r.key, ids.get(r.id));
-      }
-    });
-    updates.push({
-      boardId,
-      update: Y.encodeStateAsUpdate(doc.ydoc),
-      createdAt: now,
-    });
-    const background = doc.getBackground();
-    const objectCounts = doc.getObjectCounts();
-    doc.destroy();
+    let background: string;
+    let objectCounts: BoardRecord["objectCounts"];
+    try {
+      Y.applyUpdate(
+        doc.ydoc,
+        new Uint8Array(await next(b.updateSize).arrayBuffer()),
+      );
+      // Every reference gets a fresh id, even one whose bytes are missing, so
+      // nothing can resolve to an asset owned by another board.
+      doc.ydoc.transact(() => {
+        for (const r of assetRefs(doc)) {
+          if (!ids.has(r.id)) ids.set(r.id, newId());
+          r.map.set(r.key, ids.get(r.id));
+        }
+      });
+      updates.push({
+        boardId,
+        update: Y.encodeStateAsUpdate(doc.ydoc),
+        createdAt: now,
+      });
+      background = doc.getBackground();
+      objectCounts = doc.getObjectCounts();
+    } finally {
+      doc.destroy();
+    }
     for (const a of b.assets) {
       const blob = next(a.size, a.mimeType);
       const id = ids.get(a.id);
-      if (id) assets.push({ ...a, id, boardId, blob });
+      if (id) {
+        ids.delete(a.id);
+        assets.push({
+          id,
+          boardId,
+          mimeType: a.mimeType,
+          blob,
+          width: Number(a.width) || 0,
+          height: Number(a.height) || 0,
+          size: a.size,
+          createdAt: Number(a.createdAt) || now,
+        });
+      }
     }
     boards.push({
       id: boardId,
-      name: rename(String(b.name)),
+      name: rename(typeof b.name === "string" ? b.name : "Untitled board"),
       createdAt: Number(b.createdAt) || now,
       updatedAt: Number(b.updatedAt) || now,
       background,

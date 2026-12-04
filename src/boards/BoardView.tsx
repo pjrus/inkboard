@@ -68,8 +68,17 @@ export function BoardView({ boardId, onBack }: Props) {
   const lastPasteTimeRef = useRef(0);
   const pasteCountRef = useRef(0);
   const importAbortRef = useRef<AbortController | null>(null);
+  const importToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingImportRef = useRef(pendingImport);
   pendingImportRef.current = pendingImport;
+
+  const scheduleClearImportToast = useCallback((ms: number) => {
+    if (importToastTimerRef.current) clearTimeout(importToastTimerRef.current);
+    importToastTimerRef.current = setTimeout(() => {
+      importToastTimerRef.current = null;
+      setImportProgress(null);
+    }, ms);
+  }, [setImportProgress]);
 
   // ---- open / close the board session ----------------------------------
   useEffect(() => {
@@ -99,6 +108,10 @@ export function BoardView({ boardId, onBack }: Props) {
       cancelled = true;
       importAbortRef.current?.abort();
       importAbortRef.current = null;
+      if (importToastTimerRef.current) {
+        clearTimeout(importToastTimerRef.current);
+        importToastTimerRef.current = null;
+      }
       if (pendingImportRef.current) {
         void pendingImportRef.current.inspected.pdf.destroy();
         pendingImportRef.current = null;
@@ -134,7 +147,15 @@ export function BoardView({ boardId, onBack }: Props) {
     um.on("stack-cleared", syncHistory);
     syncHistory();
     const offDoc = session.doc.onChange(() => setDocVersion((v) => v + 1));
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      const status = useToolStore.getState().saveStatus;
+      if (status === "saving" || status === "error") {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
     return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
       mcpBridge.setActiveSession(null);
       offStatus();
       um.off("stack-item-added", syncHistory);
@@ -450,7 +471,7 @@ export function BoardView({ boardId, onBack }: Props) {
         total: 0,
         error: `Could not read ${file.name}. Is it a valid PDF?`,
       });
-      setTimeout(() => setImportProgress(null), 4000);
+      scheduleClearImportToast(4000);
     }
   };
 
@@ -468,6 +489,10 @@ export function BoardView({ boardId, onBack }: Props) {
     // First page just under the toolbar, centred horizontally.
     const anchor = screenToWorld({ x: width / 2, y: 150 }, vp);
     const origin = { x: anchor.x - firstWidth / 2, y: anchor.y };
+    if (importToastTimerRef.current) {
+      clearTimeout(importToastTimerRef.current);
+      importToastTimerRef.current = null;
+    }
     setImportProgress({
       fileName: pending.file.name,
       done: 0,
@@ -499,9 +524,9 @@ export function BoardView({ boardId, onBack }: Props) {
           total: 0,
           error: `${result.failedPages.length} page(s) could not be rendered.`,
         });
-        setTimeout(() => setImportProgress(null), 5000);
+        scheduleClearImportToast(5000);
       } else {
-        setTimeout(() => setImportProgress(null), 1500);
+        scheduleClearImportToast(1500);
       }
     } catch (err) {
       if (ac.signal.aborted) return;
@@ -512,7 +537,7 @@ export function BoardView({ boardId, onBack }: Props) {
         total: 0,
         error: "Import failed. See console for details.",
       });
-      setTimeout(() => setImportProgress(null), 5000);
+      scheduleClearImportToast(5000);
     } finally {
       if (importAbortRef.current === ac) importAbortRef.current = null;
     }
@@ -672,7 +697,7 @@ export function BoardView({ boardId, onBack }: Props) {
             total: 0,
             error: `Could not load image ${file.name}.`,
           });
-          setTimeout(() => setImportProgress(null), 4000);
+          scheduleClearImportToast(4000);
         }
       }
 
@@ -722,6 +747,8 @@ export function BoardView({ boardId, onBack }: Props) {
           type="button"
           className="btn btn-ghost"
           onClick={async () => {
+            importAbortRef.current?.abort();
+            importAbortRef.current = null;
             await sessionRef.current?.close(
               handlesRef.current?.renderer.getViewport(),
             );

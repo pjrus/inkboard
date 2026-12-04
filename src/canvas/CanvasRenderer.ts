@@ -1004,7 +1004,6 @@ export class CanvasRenderer {
             const cellColor = style?.color ?? table.color;
             const cellAlign = style?.textAlign ?? "left";
             const isHeader = Boolean(table.headerRow && r === 0);
-            const lineHeight = cellFontSize * 1.3;
 
             ctx.save();
             ctx.beginPath();
@@ -1013,10 +1012,17 @@ export class CanvasRenderer {
             ctx.fillStyle = cellColor;
             ctx.textBaseline = "middle";
             const lines = text.split("\n");
-            const totalTextH = lines.length * lineHeight;
+            const effectiveLineFontSize = style?.runs && style.runs.length > 0
+              ? Math.max(
+                cellFontSize,
+                ...style.runs.map((run) => run.fontSize ?? cellFontSize),
+              )
+              : cellFontSize;
+            const effectiveLineHeight = effectiveLineFontSize * 1.3;
+            const totalTextH = lines.length * effectiveLineHeight;
             const startY = cy + Math.max(
-              TABLE_CELL_PAD_Y + lineHeight / 2,
-              (rh - totalTextH) / 2 + lineHeight / 2,
+              TABLE_CELL_PAD_Y + effectiveLineHeight / 2,
+              (rh - totalTextH) / 2 + effectiveLineHeight / 2,
             );
 
             if (style?.runs && style.runs.length > 0) {
@@ -1047,7 +1053,7 @@ export class CanvasRenderer {
                     cw - TABLE_CELL_PAD_X - actualWidth,
                   );
                 }
-                const lineY = startY + i * lineHeight;
+                const lineY = startY + i * effectiveLineHeight;
                 for (let j = 0; j < slices.length; j++) {
                   const run = slices[j];
                   const rw = widths[j];
@@ -1076,8 +1082,12 @@ export class CanvasRenderer {
                 }
               }
             } else {
-              const baseFont = canvasFont(cellFontFamily, cellFontSize);
-              ctx.font = isHeader ? `600 ${baseFont}` : baseFont;
+              const isBold = Boolean(style?.bold || isHeader);
+              const isItalic = Boolean(style?.italic);
+              ctx.font = canvasFont(cellFontFamily, cellFontSize, {
+                bold: isBold,
+                italic: isItalic,
+              });
               ctx.textAlign = cellAlign;
               const textX = cellAlign === "center"
                 ? cx + cw / 2
@@ -1085,7 +1095,23 @@ export class CanvasRenderer {
                 ? cx + cw - TABLE_CELL_PAD_X
                 : cx + TABLE_CELL_PAD_X;
               for (let i = 0; i < lines.length; i++) {
-                ctx.fillText(lines[i], textX, startY + i * lineHeight);
+                const lineY = startY + i * effectiveLineHeight;
+                ctx.fillText(lines[i], textX, lineY);
+                if (style?.underline && lines[i] !== "") {
+                  const lw = ctx.measureText(lines[i]).width;
+                  const ux = cellAlign === "center"
+                    ? textX - lw / 2
+                    : cellAlign === "right"
+                    ? textX - lw
+                    : textX;
+                  const uy = lineY + Math.max(1, cellFontSize * 0.42);
+                  ctx.strokeStyle = cellColor;
+                  ctx.lineWidth = Math.max(1, cellFontSize * 0.06);
+                  ctx.beginPath();
+                  ctx.moveTo(ux, uy);
+                  ctx.lineTo(ux + lw, uy);
+                  ctx.stroke();
+                }
               }
             }
             ctx.restore();
