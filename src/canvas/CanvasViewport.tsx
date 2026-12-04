@@ -3,6 +3,7 @@ import type { CanvasDocument } from "../document/crdt";
 import type { Viewport } from "../document/schema";
 import { useToolStore } from "../store/toolStore";
 import { canvasTheme } from "../theme/canvasTheme";
+import { TextToolbar } from "../ui/TextToolbar";
 import { CanvasInteractionController } from "./CanvasInteractionController";
 import { CanvasRenderer } from "./CanvasRenderer";
 import { TableCellEditorOverlay } from "./TableCellEditorOverlay";
@@ -206,6 +207,7 @@ export function CanvasViewport({
           onFinish={() => handles.controller.endTextEdit()}
         />
       )}
+      {handles && <TextToolbar doc={doc} renderer={handles.renderer} />}
       {editingTableCell && handles && (
         <TableCellEditorOverlay
           key={`${editingTableCell.tableId}:${editingTableCell.row}:${editingTableCell.col}`}

@@ -6,6 +6,7 @@ import {
   type TextObject,
   type Viewport,
 } from "../document/schema";
+import { useToolStore } from "../store/toolStore";
 import { getFont } from "../text/fonts";
 import {
   handleBulletInput,
@@ -122,7 +123,17 @@ export function TextEditorOverlay({
     openedAt.current = performance.now();
     area.focus({ preventScroll: true });
     area.setSelectionRange(area.value.length, area.value.length);
+    useToolStore.getState().setHasTextSelection(false);
+    return () => useToolStore.getState().setHasTextSelection(false);
   }, [objectId]);
+
+  const syncSelectionState = () => {
+    const area = areaRef.current;
+    const highlighted = !!area && area.selectionStart !== area.selectionEnd;
+    if (useToolStore.getState().hasTextSelection !== highlighted) {
+      useToolStore.getState().setHasTextSelection(highlighted);
+    }
+  };
 
   // Allow the TextToolbar list buttons to toggle bullets or numbered lists on
   // the active textarea selection while preserving caret position and focus.
@@ -198,8 +209,12 @@ export function TextEditorOverlay({
           } else {
             spliceText(doc, objectId, ytext, area.value);
           }
+          syncSelectionState();
           force((n) => n + 1);
         }}
+        onSelect={syncSelectionState}
+        onKeyUp={syncSelectionState}
+        onMouseUp={syncSelectionState}
         onKeyDown={(e) => {
           // Canvas shortcuts must never fire while typing; only Escape leaves.
           e.stopPropagation();
@@ -257,7 +272,13 @@ export function TextEditorOverlay({
           }
         }}
         onPointerDown={(e) => e.stopPropagation()}
-        onBlur={() => {
+        onBlur={(e) => {
+          // Clicking a control inside the floating contextual text toolbar
+          // (such as a custom colour input) should not close the text editor.
+          const related = e.relatedTarget as HTMLElement | null;
+          if (related?.closest(".text-floating-toolbar")) {
+            return;
+          }
           // The gesture that opened the editor can hand focus back to the page
           // a beat later; take it back rather than reading that as the user
           // clicking away. A real click outside arrives well after the grace
