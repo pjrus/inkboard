@@ -3,8 +3,6 @@ import type { Tool } from "../document/schema";
 import { useToolStore } from "../store/toolStore";
 import { AppMenu } from "./AppMenu";
 import { ColourPicker } from "./ColourPicker";
-import { FontSelector } from "./FontSelector";
-import { FontSizeSelector } from "./FontSizeSelector";
 import {
   ChevronIcon,
   EraserIcon,
@@ -23,8 +21,6 @@ import {
 import { ModeSwitch } from "./ModeSwitch";
 import { Popover } from "./Popover";
 import { TablePopover } from "./TablePopover";
-import { TextAlignmentControls } from "./TextAlignmentControls";
-import { TextBackgroundPicker } from "./TextBackgroundPicker";
 import { ThicknessPicker } from "./ThicknessPicker";
 import { EraserPopover } from "./tool-popovers/EraserPopover";
 import { HandPopover } from "./tool-popovers/HandPopover";
@@ -122,12 +118,15 @@ export function Toolbar({
   }
 
   const hasSelection = selection !== null;
+  const isPureTextSelection = hasSelection
+    && selection.textIds.length > 0
+    && selection.strokeIds.length === 0
+    && selection.imageIds.length === 0
+    && selection.tableIds.length === 0;
+  const showSelectionInMainBar = hasSelection && !isPureTextSelection;
   const showStrokeControls = hasSelection
     ? selection.strokeIds.length > 0
     : tool === "pen" || tool === "pencil" || tool === "highlighter";
-  const showTextControls = hasSelection
-    ? selection.textIds.length > 0 && selection.strokeIds.length === 0
-    : false;
 
   const isToolActive = (t: Tool) => {
     if (t === "eraser") return tool === "eraser" || tool === "strokeEraser";
@@ -304,8 +303,8 @@ export function Toolbar({
         </div>
       </div>
 
-      {/* Toolbar stroke thickness (or contextual selection controls) */}
-      {hasSelection
+      {/* Toolbar stroke thickness (or non-text contextual selection controls) */}
+      {showSelectionInMainBar
         ? (
           <>
             <span className="tb-sep" />
@@ -316,14 +315,10 @@ export function Toolbar({
               <span className="tb-badge">Selection</span>
               <ColourPicker />
               {showStrokeControls && <ThicknessPicker />}
-              {showTextControls && <FontSelector />}
-              {showTextControls && <FontSizeSelector />}
-              {showTextControls && <TextAlignmentControls />}
-              {showTextControls && <TextBackgroundPicker />}
             </div>
           </>
         )
-        : showStrokeControls
+        : !hasSelection && showStrokeControls
         ? (
           <>
             <span className="tb-sep" />

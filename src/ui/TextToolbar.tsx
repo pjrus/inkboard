@@ -16,13 +16,22 @@ export function TextToolbar() {
   const canvasMode = useToolStore((s) => s.canvasMode);
   const open = useToolStore((s) => s.textToolbarOpen);
   const setOpen = useToolStore((s) => s.setTextToolbarOpen);
+  const selection = useToolStore((s) => s.selection);
   const cropping = useToolStore((s) => s.croppingImageId);
   const ref = useRef<HTMLDivElement>(null);
 
-  const visible = canvasMode === "edit" && tool === "text" && open && !cropping;
+  const isPureTextSelection = selection !== null
+    && selection.textIds.length > 0
+    && selection.strokeIds.length === 0
+    && selection.imageIds.length === 0
+    && selection.tableIds.length === 0;
+
+  const visible = canvasMode === "edit"
+    && !cropping
+    && ((tool === "text" && open) || (tool !== "text" && isPureTextSelection));
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || tool !== "text") return;
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Node | null;
       if (!target) return;
@@ -32,7 +41,7 @@ export function TextToolbar() {
     };
     window.addEventListener("pointerdown", onPointerDown, true);
     return () => window.removeEventListener("pointerdown", onPointerDown, true);
-  }, [visible, setOpen]);
+  }, [visible, tool, setOpen]);
 
   if (!visible) return null;
 
