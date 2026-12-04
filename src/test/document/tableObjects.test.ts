@@ -83,5 +83,23 @@ describe("table CRDT objects", () => {
     ];
     const hits = lassoHits([moved], poly, DEFAULT_LASSO_FILTER);
     expect(hits.map((h) => h.id)).toEqual([t.id]);
+
+    // Lasso filter distinguishes tables independently from text, ink, and images
+    expect(
+      lassoHits([moved], poly, {
+        ink: true,
+        text: true,
+        tables: false,
+        images: true,
+      }),
+    ).toEqual([]);
+    expect(
+      lassoHits([moved], poly, {
+        ink: false,
+        text: false,
+        tables: true,
+        images: false,
+      }).map((h) => h.id),
+    ).toEqual([t.id]);
   });
 });

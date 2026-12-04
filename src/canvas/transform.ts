@@ -181,7 +181,8 @@ export function matchesLassoFilter(
   filter: LassoFilter,
 ): boolean {
   if (isInkObject(o)) return filter.ink;
-  if (isTextObject(o) || isTableObject(o)) return filter.text;
+  if (isTextObject(o)) return filter.text;
+  if (isTableObject(o)) return filter.tables;
   if (isImageLikeObject(o)) return filter.images;
   return false;
 }

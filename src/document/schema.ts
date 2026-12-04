@@ -30,6 +30,8 @@ export interface LassoFilter {
   /** Pen, pencil and highlighter strokes. */
   ink: boolean;
   text: boolean;
+  /** Structured grid tables. */
+  tables: boolean;
   /** Imported images and PDF page images. */
   images: boolean;
 }
@@ -37,6 +39,7 @@ export interface LassoFilter {
 export const DEFAULT_LASSO_FILTER: LassoFilter = {
   ink: true,
   text: true,
+  tables: true,
   images: true,
 };
 

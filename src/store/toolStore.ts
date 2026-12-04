@@ -1,12 +1,13 @@
 import { create } from "zustand";
 import { boardRepository, DEFAULT_TOOL_PREFS } from "../boards/BoardRepository";
 import type { SaveStatus } from "../document/persistence";
-import type {
-  CanvasMode,
-  FontFamilyId,
-  LassoFilter,
-  TextAlign,
-  Tool,
+import {
+  type CanvasMode,
+  DEFAULT_LASSO_FILTER,
+  type FontFamilyId,
+  type LassoFilter,
+  type TextAlign,
+  type Tool,
 } from "../document/schema";
 import type { ToolPreferences } from "../storage/db";
 import { canvasTheme, DEFAULT_BACKGROUND } from "../theme/canvasTheme";
@@ -276,7 +277,7 @@ export const useToolStore = create<ToolState>((set, get) => ({
   toggleLassoFilter: (key) => {
     const current = get().lassoFilter;
     const next = { ...current, [key]: !current[key] };
-    if (!next.ink && !next.text && !next.images) return;
+    if (!next.ink && !next.text && !next.tables && !next.images) return;
     set({ lassoFilter: next });
   },
   setColor: (color) => {
@@ -399,6 +400,7 @@ export const useToolStore = create<ToolState>((set, get) => ({
     const ink = canvasTheme(get().background).defaultInk;
     set({
       ...prefs,
+      lassoFilter: { ...DEFAULT_LASSO_FILTER, ...prefs.lassoFilter },
       color: prefs.colorExplicit ? prefs.color : ink,
       textColor: prefs.textColorExplicit ? prefs.textColor : ink,
     });

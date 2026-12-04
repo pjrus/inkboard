@@ -652,10 +652,8 @@ export class CanvasInteractionController {
     // for), type filter and polygon geometry in lassoHits.
     const candidates: CanvasObject[] = [];
     if (filter.ink) candidates.push(...this.renderer.getStrokesInBounds(pb));
-    if (filter.text) {
-      candidates.push(...this.renderer.getTextsInBounds(pb));
-      candidates.push(...this.renderer.getTablesInBounds(pb));
-    }
+    if (filter.text) candidates.push(...this.renderer.getTextsInBounds(pb));
+    if (filter.tables) candidates.push(...this.renderer.getTablesInBounds(pb));
     if (filter.images) candidates.push(...this.renderer.getPagesInBounds(pb));
     return lassoHits(candidates, poly, filter).map((o) => o.id);
   }

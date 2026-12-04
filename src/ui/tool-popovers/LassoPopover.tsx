@@ -1,6 +1,6 @@
 import type { LassoFilter } from "../../document/schema";
 import { useToolStore } from "../../store/toolStore";
-import { ImageIcon, LassoIcon, PenIcon, TextIcon } from "../icons";
+import { ImageIcon, LassoIcon, PenIcon, TableIcon, TextIcon } from "../icons";
 
 interface Props {
   onClose?: () => void;
@@ -23,6 +23,12 @@ const FILTERS: {
     label: "Text Boxes",
     Icon: TextIcon,
     hint: "Typed collaborative text",
+  },
+  {
+    key: "tables",
+    label: "Tables",
+    Icon: TableIcon,
+    hint: "Structured grid tables",
   },
   {
     key: "images",
