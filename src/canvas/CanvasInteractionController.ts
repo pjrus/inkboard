@@ -63,9 +63,12 @@ import {
   addTableRowData,
   createTableData,
   hitTestTableCell,
+  hitTestTableResizeHandle,
   removeTableColData,
   removeTableRowData,
+  resizeTableTrack,
   tableHeight,
+  tableResizeCursor,
   tableWidth,
 } from "./tableGeometry";
 import {
@@ -148,6 +151,18 @@ type State =
     rotation: number;
   }
   | {
+    type: "resizingTable";
+    pointerId: number;
+    id: string;
+    axis: "col" | "row";
+    index: number;
+    startScreenX: number;
+    startScreenY: number;
+    startColWidths: number[];
+    startRowHeights: number[];
+    rotation: number;
+  }
+  | {
     type: "croppingHandle";
     pointerId: number;
     handle: CropHandle;
@@ -195,6 +210,7 @@ const LASSO_CLICK_TOLERANCE_PX = 4;
 const SELECTION_GRAB_PAD_PX = 8;
 const DRAG_THRESHOLD_PX = 3;
 const TEXT_HIT_PAD_PX = 4;
+const TABLE_RESIZE_HIT_PX = 6;
 const DOUBLE_TAP_MS = 400;
 const DOUBLE_TAP_SLOP_PX = 16;
 
@@ -221,6 +237,11 @@ export class CanvasInteractionController {
   } | null = null;
   private cropSession: CropSession | null = null;
   private hoveredCropHandle: CropHandle | null = null;
+  private hoveredTableResize: {
+    id: string;
+    axis: "col" | "row";
+    index: number;
+  } | null = null;
   private hoveredLink: string | null = null;
   private lastTap: {
     t: number;
@@ -566,6 +587,13 @@ export class CanvasInteractionController {
     ) {
       this.setSelectedTableCell(null);
     }
+    if (
+      this.hoveredTableResize
+      && (this.selectedIds.size !== 1
+        || !this.selectedIds.has(this.hoveredTableResize.id))
+    ) {
+      this.setHoveredTableResize(null);
+    }
     this.host.onObjectSelectionChange(sel.ids.length ? sel : null);
   }
 
@@ -707,6 +735,7 @@ export class CanvasInteractionController {
     if (!obj || obj.type !== "table") return;
     if (row < 0 || row >= obj.rows || col < 0 || col >= obj.cols) return;
     if (this.editingTextId) this.endTextEdit();
+    if (this.hoveredTableResize) this.setHoveredTableResize(null);
     this.doc.closeUndoGroup();
     const cell = { tableId, row, col };
     if (!this.selectedIds.has(tableId) || this.selectedIds.size !== 1) {
@@ -967,6 +996,35 @@ export class CanvasInteractionController {
     return Math.hypot(wp.x - h.x, wp.y - h.y) <= h.radius;
   }
 
+  private hitTestTableResize(wp: Point) {
+    if (this.editingTableCell) return null;
+    const table = this.renderer.soleSelectedTable();
+    if (!table) return null;
+    const handle = hitTestTableResizeHandle(
+      table,
+      wp,
+      screenLengthToWorld(TABLE_RESIZE_HIT_PX, this.viewport),
+    );
+    return handle ? { table, handle } : null;
+  }
+
+  private setHoveredTableResize(
+    next: { id: string; axis: "col" | "row"; index: number; } | null,
+  ) {
+    const prev = this.hoveredTableResize;
+    if (
+      prev?.id === next?.id
+      && prev?.axis === next?.axis
+      && prev?.index === next?.index
+    ) {
+      return;
+    }
+    this.hoveredTableResize = next;
+    this.renderer.hoveredTableResize = next;
+    this.renderer.invalidateStatic();
+    this.updateCursor();
+  }
+
   // ---- viewport helpers ----------------------------------------------
 
   get viewport(): Viewport {
@@ -1068,19 +1126,31 @@ export class CanvasInteractionController {
       cursor = "move";
     } else if (this.state.type === "rotatingSelection") cursor = "grabbing";
     else if (this.state.type === "resizingText") cursor = "ew-resize";
-    else if (this.state.type === "croppingHandle") {
+    else if (this.state.type === "resizingTable") {
+      cursor = tableResizeCursor(this.state.axis, this.state.rotation);
+    } else if (this.state.type === "croppingHandle") {
       cursor = cropHandleCursor(
         this.state.handle,
         this.cropSession?.rotation ?? 0,
       );
     } // In View mode the canvas is one big pannable surface, whatever the tool.
     else if (!this.editable) cursor = this.hoveredLink ? "pointer" : "grab";
-    else if (this.spaceDown || tool === "pan") cursor = "grab";
+    else if (this.spaceDown) cursor = "grab";
     else if (this.cropSession) {
       cursor = this.hoveredCropHandle
         ? cropHandleCursor(this.hoveredCropHandle, this.cropSession.rotation)
         : "default";
-    } else if (tool === "text") cursor = "text";
+    } else if (
+      this.hoveredTableResize
+      && (tool === "lasso" || tool === "text" || tool === "pan")
+    ) {
+      const table = this.renderer.soleSelectedTable();
+      cursor = tableResizeCursor(
+        this.hoveredTableResize.axis,
+        table?.rotation ?? 0,
+      );
+    } else if (tool === "pan") cursor = "grab";
+    else if (tool === "text") cursor = "text";
     else if (
       tool === "pen" || tool === "pencil" || tool === "highlighter"
       || tool === "lasso"
@@ -1111,7 +1181,10 @@ export class CanvasInteractionController {
     on("pointerup", (e) => this.onPointerUp(e));
     on("pointercancel", (e) => this.onPointerUp(e));
     on("pointerleave", (e) => {
-      if (this.state.type === "idle") this.hideEraserCursor(e);
+      if (this.state.type === "idle") {
+        this.hideEraserCursor(e);
+        this.setHoveredTableResize(null);
+      }
     });
     on("wheel", (e) => this.onWheel(e), { passive: false });
     on("contextmenu", (e) => e.preventDefault());
@@ -1316,6 +1389,41 @@ export class CanvasInteractionController {
           startWidth: t.width,
           rotation: t.rotation ?? 0,
         };
+        this.updateCursor();
+        return;
+      }
+    }
+
+    if (
+      e.pointerType !== "touch"
+      && e.button === 0
+      && !this.spaceDown
+      && (tool === "lasso" || tool === "text" || tool === "pan")
+    ) {
+      const hit = this.hitTestTableResize(wp);
+      if (hit) {
+        const { table, handle } = hit;
+        this.setHoveredTableResize(null);
+        this.state = {
+          type: "resizingTable",
+          pointerId: e.pointerId,
+          id: table.id,
+          axis: handle.axis,
+          index: handle.index,
+          startScreenX: sp.x,
+          startScreenY: sp.y,
+          startColWidths: table.colWidths.slice(),
+          startRowHeights: table.rowHeights.slice(),
+          rotation: table.rotation ?? 0,
+        };
+        this.renderer.tableResize = {
+          id: table.id,
+          colWidths: table.colWidths.slice(),
+          rowHeights: table.rowHeights.slice(),
+          axis: handle.axis,
+          index: handle.index,
+        };
+        this.renderer.invalidateStatic();
         this.updateCursor();
         return;
       }
@@ -1583,6 +1691,7 @@ export class CanvasInteractionController {
     switch (s.type) {
       case "idle":
         if (!this.editable) {
+          if (this.hoveredTableResize) this.setHoveredTableResize(null);
           const hit = this.renderer.hitTestLink(
             screenToWorld(sp, this.viewport),
           );
@@ -1597,6 +1706,7 @@ export class CanvasInteractionController {
           this.updateCursor();
         }
         if (this.cropSession) {
+          this.setHoveredTableResize(null);
           const hit = hitTestCropHandle(
             this.cropSession,
             screenToWorld(sp, this.viewport),
@@ -1607,6 +1717,25 @@ export class CanvasInteractionController {
             this.updateCursor();
           }
           return;
+        }
+        const idleTool = this.host.getTool();
+        if (
+          e.pointerType !== "touch"
+          && !this.spaceDown
+          && (idleTool === "lasso" || idleTool === "text" || idleTool === "pan")
+        ) {
+          const hit = this.hitTestTableResize(screenToWorld(sp, this.viewport));
+          this.setHoveredTableResize(
+            hit
+              ? {
+                id: hit.table.id,
+                axis: hit.handle.axis,
+                index: hit.handle.index,
+              }
+              : null,
+          );
+        } else if (this.hoveredTableResize) {
+          this.setHoveredTableResize(null);
         }
         if (this.isEraser()) {
           this.showEraserCursor(screenToWorld(sp, this.viewport));
@@ -1747,6 +1876,40 @@ export class CanvasInteractionController {
         this.renderer.invalidateStatic();
         return;
       }
+      case "resizingTable": {
+        if (e.pointerId !== s.pointerId) return;
+        const dx = sp.x - s.startScreenX;
+        const dy = sp.y - s.startScreenY;
+        const projected = s.axis === "col"
+          ? dx * Math.cos(s.rotation) + dy * Math.sin(s.rotation)
+          : -dx * Math.sin(s.rotation) + dy * Math.cos(s.rotation);
+        const deltaWorld = projected / this.viewport.scale;
+        const colWidths = s.axis === "col"
+          ? resizeTableTrack(
+            s.startColWidths,
+            s.index,
+            (s.startColWidths[s.index] ?? 140) + deltaWorld,
+            "col",
+          )
+          : s.startColWidths.slice();
+        const rowHeights = s.axis === "row"
+          ? resizeTableTrack(
+            s.startRowHeights,
+            s.index,
+            (s.startRowHeights[s.index] ?? 44) + deltaWorld,
+            "row",
+          )
+          : s.startRowHeights.slice();
+        this.renderer.tableResize = {
+          id: s.id,
+          colWidths,
+          rowHeights,
+          axis: s.axis,
+          index: s.index,
+        };
+        this.renderer.invalidateStatic();
+        return;
+      }
       case "croppingHandle": {
         if (e.pointerId !== s.pointerId || !this.cropSession) return;
         const wp = screenToWorld(sp, this.viewport);
@@ -1840,6 +2003,28 @@ export class CanvasInteractionController {
         this.renderer.invalidateStatic();
         break;
       }
+      case "resizingTable": {
+        const resize = this.renderer.tableResize;
+        this.renderer.tableResize = null;
+        if (resize && e.type !== "pointercancel") {
+          const prev = s.axis === "col"
+            ? s.startColWidths[s.index]
+            : s.startRowHeights[s.index];
+          const next = s.axis === "col"
+            ? resize.colWidths[s.index]
+            : resize.rowHeights[s.index];
+          if (Math.abs(next - prev) > 0.5) {
+            this.doc.updateTable(
+              s.id,
+              s.axis === "col"
+                ? { colWidths: resize.colWidths }
+                : { rowHeights: resize.rowHeights },
+            );
+          }
+        }
+        this.renderer.invalidateStatic();
+        break;
+      }
       case "croppingHandle":
         break;
       case "panning":
@@ -1909,6 +2094,9 @@ export class CanvasInteractionController {
       this.renderer.invalidateOverlay();
     } else if (s.type === "resizingText") {
       this.renderer.textResize = null;
+      this.renderer.invalidateStatic();
+    } else if (s.type === "resizingTable") {
+      this.renderer.tableResize = null;
       this.renderer.invalidateStatic();
     }
     this.state = { type: "idle" };

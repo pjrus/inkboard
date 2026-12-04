@@ -6,13 +6,22 @@ import {
   createTableData,
   getCellText,
   hitTestTableCell,
+  hitTestTableResizeHandle,
   removeTableColData,
   removeTableRowData,
+  resizeTableTrack,
   tableBounds,
   tableHeight,
+  tableResizeCursor,
   tableWidth,
 } from "../../canvas/tableGeometry";
-import type { TableObject } from "../../document/schema";
+import {
+  MAX_TABLE_COL_WIDTH,
+  MAX_TABLE_ROW_HEIGHT,
+  MIN_TABLE_COL_WIDTH,
+  MIN_TABLE_ROW_HEIGHT,
+  type TableObject,
+} from "../../document/schema";
 
 function makeTable(overrides: Partial<TableObject> = {}): TableObject {
   const base = createTableData({
@@ -115,5 +124,66 @@ describe("table geometry", () => {
     const removed = removeTableColData(updated)!;
     expect(removed.cols).toBe(2);
     expect(removed.cells).toEqual(["A", "B", "C", "D"]);
+  });
+
+  it("hit-tests column and row resize borders in upright and rotated frames", () => {
+    const t = makeTable(); // x=100, y=50, 3x3, colWidths=[100,100,100], rowHeights=[40,40,40]
+    // Internal column border between col 0 and col 1 at x=200
+    expect(hitTestTableResizeHandle(t, { x: 202, y: 70 }, 6)).toEqual({
+      axis: "col",
+      index: 0,
+    });
+    // Outer right border of last col at x=400
+    expect(hitTestTableResizeHandle(t, { x: 398, y: 110 }, 6)).toEqual({
+      axis: "col",
+      index: 2,
+    });
+    // Internal row border between row 0 and row 1 at y=90
+    expect(hitTestTableResizeHandle(t, { x: 150, y: 92 }, 6)).toEqual({
+      axis: "row",
+      index: 0,
+    });
+    // Outer bottom border of last row at y=170
+    expect(hitTestTableResizeHandle(t, { x: 250, y: 168 }, 6)).toEqual({
+      axis: "row",
+      index: 2,
+    });
+    // Interior of cell is not a border
+    expect(hitTestTableResizeHandle(t, { x: 150, y: 70 }, 6)).toBeNull();
+    // Left and top outer edges are not resize handles
+    expect(hitTestTableResizeHandle(t, { x: 100, y: 70 }, 6)).toBeNull();
+    expect(hitTestTableResizeHandle(t, { x: 150, y: 50 }, 6)).toBeNull();
+
+    // Rotated 90 deg clockwise about centre (250, 110):
+    // Local col 0 right border point (200, 110) -> offset (-50, 0) -> rotated (0, -50) -> (250, 60).
+    const rotated = makeTable({ rotation: Math.PI / 2 });
+    expect(hitTestTableResizeHandle(rotated, { x: 250, y: 60 }, 6)).toEqual({
+      axis: "col",
+      index: 0,
+    });
+  });
+
+  it("clamps resized column widths and row heights and maps resize cursors", () => {
+    expect(resizeTableTrack([100, 100], 0, 10, "col")).toEqual([
+      MIN_TABLE_COL_WIDTH,
+      100,
+    ]);
+    expect(resizeTableTrack([100, 100], 1, 2000, "col")).toEqual([
+      100,
+      MAX_TABLE_COL_WIDTH,
+    ]);
+    expect(resizeTableTrack([40, 40], 0, 5, "row")).toEqual([
+      MIN_TABLE_ROW_HEIGHT,
+      40,
+    ]);
+    expect(resizeTableTrack([40, 40], 1, 999, "row")).toEqual([
+      40,
+      MAX_TABLE_ROW_HEIGHT,
+    ]);
+
+    expect(tableResizeCursor("col", 0)).toBe("col-resize");
+    expect(tableResizeCursor("row", 0)).toBe("row-resize");
+    expect(tableResizeCursor("col", Math.PI / 2)).toBe("ns-resize");
+    expect(tableResizeCursor("row", Math.PI / 2)).toBe("ew-resize");
   });
 });

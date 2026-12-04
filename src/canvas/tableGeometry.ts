@@ -4,9 +4,13 @@ import {
   DEFAULT_CELL_WIDTH,
   DEFAULT_FONT_FAMILY,
   type FontFamilyId,
+  MAX_TABLE_COL_WIDTH,
   MAX_TABLE_COLS,
+  MAX_TABLE_ROW_HEIGHT,
   MAX_TABLE_ROWS,
+  MIN_TABLE_COL_WIDTH,
   MIN_TABLE_COLS,
+  MIN_TABLE_ROW_HEIGHT,
   MIN_TABLE_ROWS,
   type TableCellStyle,
   type TableObject,
@@ -176,6 +180,114 @@ export function clampRows(rows: number): number {
 
 export function clampCols(cols: number): number {
   return Math.min(MAX_TABLE_COLS, Math.max(MIN_TABLE_COLS, Math.round(cols)));
+}
+
+export function clampColWidth(width: number): number {
+  return Math.min(MAX_TABLE_COL_WIDTH, Math.max(MIN_TABLE_COL_WIDTH, width));
+}
+
+export function clampRowHeight(height: number): number {
+  return Math.min(MAX_TABLE_ROW_HEIGHT, Math.max(MIN_TABLE_ROW_HEIGHT, height));
+}
+
+export interface TableResizeHandle {
+  axis: "col" | "row";
+  index: number;
+}
+
+/**
+ * Hit-test the vertical column borders (right edge of each column) and
+ * horizontal row borders (bottom edge of each row) of a table in world space,
+ * accounting for rotation. Returns the closest border within `toleranceWorld`.
+ */
+export function hitTestTableResizeHandle(
+  t: TableObject,
+  p: XY,
+  toleranceWorld: number,
+): TableResizeHandle | null {
+  if (toleranceWorld <= 0) return null;
+  const b = tableBounds(t);
+  const angle = t.rotation ?? 0;
+  let lx = p.x;
+  let ly = p.y;
+  if (angle !== 0) {
+    const cx = (b.minX + b.maxX) / 2;
+    const cy = (b.minY + b.maxY) / 2;
+    const cos = Math.cos(-angle);
+    const sin = Math.sin(-angle);
+    const dx = p.x - cx;
+    const dy = p.y - cy;
+    lx = cx + dx * cos - dy * sin;
+    ly = cy + dx * sin + dy * cos;
+  }
+  if (
+    lx < b.minX - toleranceWorld
+    || lx > b.maxX + toleranceWorld
+    || ly < b.minY - toleranceWorld
+    || ly > b.maxY + toleranceWorld
+  ) {
+    return null;
+  }
+
+  let best: TableResizeHandle | null = null;
+  let bestDist = toleranceWorld + 1e-9;
+
+  if (ly >= b.minY && ly <= b.maxY) {
+    let accX = t.x;
+    for (let c = 0; c < t.cols; c++) {
+      accX += t.colWidths[c] ?? DEFAULT_CELL_WIDTH;
+      const d = Math.abs(lx - accX);
+      if (d <= toleranceWorld && d < bestDist) {
+        bestDist = d;
+        best = { axis: "col", index: c };
+      }
+    }
+  }
+
+  if (lx >= b.minX && lx <= b.maxX) {
+    let accY = t.y;
+    for (let r = 0; r < t.rows; r++) {
+      accY += t.rowHeights[r] ?? DEFAULT_CELL_HEIGHT;
+      const d = Math.abs(ly - accY);
+      if (d <= toleranceWorld && d < bestDist) {
+        bestDist = d;
+        best = { axis: "row", index: r };
+      }
+    }
+  }
+
+  return best;
+}
+
+/** Return a copy of `sizes` with track `index` clamped and updated. */
+export function resizeTableTrack(
+  sizes: number[],
+  index: number,
+  nextSize: number,
+  axis: "col" | "row",
+): number[] {
+  const out = sizes.slice();
+  if (index < 0 || index >= out.length) return out;
+  out[index] = axis === "col"
+    ? clampColWidth(nextSize)
+    : clampRowHeight(nextSize);
+  return out;
+}
+
+/** Appropriate CSS resize cursor for a table border, accounting for rotation. */
+export function tableResizeCursor(
+  axis: "col" | "row",
+  rotation = 0,
+): string {
+  if (Math.abs(rotation) < 1e-4) {
+    return axis === "col" ? "col-resize" : "row-resize";
+  }
+  const raw = axis === "col" ? rotation : rotation + Math.PI / 2;
+  const norm = ((raw % Math.PI) + Math.PI) % Math.PI;
+  const sector = Math.round((norm / Math.PI) * 4) % 4;
+  return (["ew-resize", "nwse-resize", "ns-resize", "nesw-resize"] as const)[
+    sector
+  ];
 }
 
 /** Build a new table payload with clamped dimensions and empty row-major cells. */

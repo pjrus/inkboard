@@ -103,6 +103,8 @@ describe("CanvasInteractionController", () => {
       selectionPreview: null,
       angleLabel: null,
       textResize: null,
+      tableResize: null,
+      hoveredTableResize: null,
       editingTextId: null,
       selectedTableCell: null,
       editingTableCell: null,
@@ -129,6 +131,12 @@ describe("CanvasInteractionController", () => {
       hitTestLink: () => null,
       rotationHandle: () => null,
       textResizeHandle: () => null,
+      soleSelectedTable: () => {
+        if (renderer.selectedIds.size !== 1) return undefined;
+        const [id] = renderer.selectedIds;
+        const o = doc.get(id);
+        return o?.type === "table" ? o : undefined;
+      },
       selectionPivot: () => null,
       getSelectionBounds: () => null,
     } as unknown as CanvasRenderer;
@@ -165,6 +173,7 @@ describe("CanvasInteractionController", () => {
     return {
       el,
       doc,
+      renderer,
       controller,
       onSelectedTableCellChange,
       onEditingTableCellChange,
@@ -406,5 +415,151 @@ describe("CanvasInteractionController", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("resizes table column width and row height uniformly via desktop mouse drag with single-step undo", () => {
+    const { el, doc, renderer, controller } = setup("pan");
+    const table = doc.addTable(
+      createTableData({
+        x: 100,
+        y: 100,
+        rows: 2,
+        cols: 2,
+        color: "#1b1b1f",
+        borderColor: "#1b1b1f",
+        cellWidth: 100,
+        cellHeight: 50,
+      }),
+    );
+
+    // Select the table first
+    el.dispatch(
+      "pointerdown",
+      makePointerEvent({
+        pointerType: "mouse",
+        pointerId: 1,
+        clientX: 150,
+        clientY: 125,
+      }),
+    );
+    el.dispatch(
+      "pointerup",
+      makePointerEvent({
+        type: "pointerup",
+        pointerType: "mouse",
+        pointerId: 1,
+        clientX: 150,
+        clientY: 125,
+      }),
+    );
+    expect(controller.getSelectedIds()).toEqual([table.id]);
+
+    // Hover over column 0 right divider (x = 200, y = 125) -> col-resize cursor & hover guide
+    el.dispatch(
+      "pointermove",
+      makePointerEvent({
+        type: "pointermove",
+        pointerType: "mouse",
+        pointerId: 1,
+        clientX: 200,
+        clientY: 125,
+      }),
+    );
+    expect(el.style.cursor).toBe("col-resize");
+    expect(renderer.hoveredTableResize).toEqual({
+      id: table.id,
+      axis: "col",
+      index: 0,
+    });
+
+    // Drag column 0 divider right by +60px
+    el.dispatch(
+      "pointerdown",
+      makePointerEvent({
+        pointerType: "mouse",
+        pointerId: 2,
+        clientX: 200,
+        clientY: 125,
+      }),
+    );
+    el.dispatch(
+      "pointermove",
+      makePointerEvent({
+        type: "pointermove",
+        pointerType: "mouse",
+        pointerId: 2,
+        clientX: 260,
+        clientY: 125,
+      }),
+    );
+    expect(renderer.tableResize?.colWidths).toEqual([160, 100]);
+    // Not committed to CRDT until pointerup
+    expect((doc.get(table.id) as TableObject).colWidths).toEqual([100, 100]);
+
+    el.dispatch(
+      "pointerup",
+      makePointerEvent({
+        type: "pointerup",
+        pointerType: "mouse",
+        pointerId: 2,
+        clientX: 260,
+        clientY: 125,
+      }),
+    );
+    expect(renderer.tableResize).toBeNull();
+    expect((doc.get(table.id) as TableObject).colWidths).toEqual([160, 100]);
+
+    // Drag row 1 bottom border (y = 200) down by +30px
+    el.dispatch(
+      "pointerdown",
+      makePointerEvent({
+        pointerType: "mouse",
+        pointerId: 3,
+        clientX: 150,
+        clientY: 200,
+      }),
+    );
+    el.dispatch(
+      "pointermove",
+      makePointerEvent({
+        type: "pointermove",
+        pointerType: "mouse",
+        pointerId: 3,
+        clientX: 150,
+        clientY: 230,
+      }),
+    );
+    el.dispatch(
+      "pointerup",
+      makePointerEvent({
+        type: "pointerup",
+        pointerType: "mouse",
+        pointerId: 3,
+        clientX: 150,
+        clientY: 230,
+      }),
+    );
+    expect((doc.get(table.id) as TableObject).rowHeights).toEqual([50, 80]);
+
+    // Single undo reverts the row resize, second undo reverts the column resize
+    doc.undo();
+    expect((doc.get(table.id) as TableObject).rowHeights).toEqual([50, 50]);
+    doc.undo();
+    expect((doc.get(table.id) as TableObject).colWidths).toEqual([100, 100]);
+
+    // Touch drag on a divider is ignored for now (desktop-only priority)
+    el.dispatch(
+      "pointerdown",
+      makePointerEvent({
+        pointerType: "touch",
+        pointerId: 4,
+        clientX: 200,
+        clientY: 125,
+      }),
+    );
+    expect(renderer.tableResize).toBeNull();
+
+    controller.destroy();
+    doc.destroy();
   });
 });

@@ -139,6 +139,20 @@ export class CanvasRenderer {
   angleLabel: string | null = null;
   /** Live width while a text box is being resized (not yet committed). */
   textResize: { id: string; width: number; } | null = null;
+  /** Live column/row sizes while a table border is being dragged (not yet committed). */
+  tableResize: {
+    id: string;
+    colWidths: number[];
+    rowHeights: number[];
+    axis: "col" | "row";
+    index: number;
+  } | null = null;
+  /** Hovered column or row divider on the sole selected table (desktop). */
+  hoveredTableResize: {
+    id: string;
+    axis: "col" | "row";
+    index: number;
+  } | null = null;
   /** The text box whose DOM editor is open; drawn by the overlay, not here. */
   editingTextId: string | null = null;
   /** The table cell currently selected at the cell level, if any. */
@@ -310,7 +324,9 @@ export class CanvasRenderer {
   /** Top-most table under a world point, if any. */
   hitTestTable(p: { x: number; y: number; }): TableObject | undefined {
     for (let i = this.tables.length - 1; i >= 0; i--) {
-      if (rectContains(this.tables[i], p)) return this.tables[i];
+      if (rectContains(this.effectiveTable(this.tables[i]), p)) {
+        return this.tables[i];
+      }
     }
     return undefined;
   }
@@ -343,6 +359,17 @@ export class CanvasRenderer {
       : t;
   }
 
+  /** The table object as it currently looks, including an uncommitted resize. */
+  effectiveTable(t: TableObject): TableObject {
+    return this.tableResize && this.tableResize.id === t.id
+      ? {
+        ...t,
+        colWidths: this.tableResize.colWidths,
+        rowHeights: this.tableResize.rowHeights,
+      }
+      : t;
+  }
+
   /** Every selected object, in document order. */
   getSelectedObjects(): (
     | StrokeObject
@@ -353,7 +380,9 @@ export class CanvasRenderer {
     if (this.selectedIds.size === 0) return [];
     const out: (StrokeObject | TextObject | ImageObject | TableObject)[] = [];
     for (const p of this.pages) if (this.selectedIds.has(p.id)) out.push(p);
-    for (const tb of this.tables) if (this.selectedIds.has(tb.id)) out.push(tb);
+    for (const tb of this.tables) {
+      if (this.selectedIds.has(tb.id)) out.push(this.effectiveTable(tb));
+    }
     for (const s of this.strokes) if (this.selectedIds.has(s.id)) out.push(s);
     for (const t of this.texts) {
       if (this.selectedIds.has(t.id)) out.push(this.effectiveText(t));
@@ -425,6 +454,13 @@ export class CanvasRenderer {
     if (this.selectedIds.size !== 1) return undefined;
     const id = this.selectedIds.values().next().value as string;
     return this.texts.find((t) => t.id === id);
+  }
+
+  /** The single selected table, if the selection is exactly one table. */
+  soleSelectedTable(): TableObject | undefined {
+    if (this.selectedIds.size !== 1) return undefined;
+    const id = this.selectedIds.values().next().value as string;
+    return this.tables.find((t) => t.id === id);
   }
 
   /** World-space centre of the width grip, or null when none is shown. */
@@ -575,10 +611,11 @@ export class CanvasRenderer {
     // can annotate on top of table cells)
     for (const table of this.tables) {
       const selected = hasSelection && this.selectedIds.has(table.id);
-      if (!selected && !boundsIntersect(transformedBounds(table), visible)) {
+      const t = this.effectiveTable(table);
+      if (!selected && !boundsIntersect(transformedBounds(t), visible)) {
         continue;
       }
-      inPreview(table.id, () => this.drawTable(ctx, table));
+      inPreview(table.id, () => this.drawTable(ctx, t));
     }
 
     // Layer 20: strokes
@@ -1120,6 +1157,64 @@ export class CanvasRenderer {
           cx += cw;
         }
         cy += rh;
+      }
+
+      // Highlight the hovered or actively-dragged column/row resize divider
+      const guide = this.tableResize?.id === table.id
+        ? this.tableResize
+        : this.hoveredTableResize?.id === table.id
+        ? this.hoveredTableResize
+        : null;
+      if (guide) {
+        const invScale = 1 / this.viewport.scale;
+        ctx.save();
+        ctx.strokeStyle = this.theme.accent;
+        ctx.fillStyle = this.theme.accent;
+        ctx.lineWidth = Math.max(2, 2.5 * invScale);
+        if (guide.axis === "col" && guide.index < table.cols) {
+          let gx = table.x;
+          for (let c = 0; c <= guide.index; c++) {
+            gx += table.colWidths[c] ?? 140;
+          }
+          ctx.beginPath();
+          ctx.moveTo(gx, table.y);
+          ctx.lineTo(gx, table.y + h);
+          ctx.stroke();
+
+          const pillW = 4 * invScale;
+          const pillH = Math.min(h * 0.5, 22 * invScale);
+          ctx.beginPath();
+          ctx.roundRect(
+            gx - pillW / 2,
+            table.y + (h - pillH) / 2,
+            pillW,
+            pillH,
+            pillW / 2,
+          );
+          ctx.fill();
+        } else if (guide.axis === "row" && guide.index < table.rows) {
+          let gy = table.y;
+          for (let r = 0; r <= guide.index; r++) {
+            gy += table.rowHeights[r] ?? 44;
+          }
+          ctx.beginPath();
+          ctx.moveTo(table.x, gy);
+          ctx.lineTo(table.x + w, gy);
+          ctx.stroke();
+
+          const pillW = Math.min(w * 0.5, 22 * invScale);
+          const pillH = 4 * invScale;
+          ctx.beginPath();
+          ctx.roundRect(
+            table.x + (w - pillW) / 2,
+            gy - pillH / 2,
+            pillW,
+            pillH,
+            pillH / 2,
+          );
+          ctx.fill();
+        }
+        ctx.restore();
       }
 
       ctx.restore();
