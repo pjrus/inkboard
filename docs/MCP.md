@@ -67,7 +67,7 @@ Built on `@modelcontextprotocol/server` and `@modelcontextprotocol/node`
 - **Schema validation**: All tool inputs are validated with Zod before touching
   the CRDT.
 
-## Package Layout (`feat/mcp-integration`)
+## Package Layout
 
 ```
 packages/mcp-server/src/

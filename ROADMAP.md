@@ -57,9 +57,10 @@ Mostly UI on top of plumbing that already exists.
       View mode.
 - [ ] **Markdown-style shortcuts.** `- ` for bullets and `# ` for a larger
       heading line, as a cheap step before real rich text.
-- [ ] **Rich text** (bold, italic, lists). `Y.Text` already supports
-      formatting attributes; the work is in `textLayout.ts`, the renderer and
-      the PDF exporter.
+- [x] **Rich text** (bold, italic, underline, nested bullet & numbered lists).
+      Stored as `Y.Text` formatting attributes and supported across
+      `textLayout.ts`, `textLists.ts`, `textFormatting.ts`, `CanvasRenderer.ts`,
+      and `ExportRenderer.ts`.
 
 ## PDF and images
 
@@ -75,7 +76,7 @@ Mostly UI on top of plumbing that already exists.
 - [ ] **Blank and template pages.** Insert an empty, lined, grid or dotted
       A4 page for notebook-style use, exported like an imported page.
 - [ ] **Rotate pages 90°.** `ImageObject.rotation` already exists.
-- [ ] **Crop images and pages.**
+- [x] **Crop images and pages.**
 
 ## Organising
 
@@ -149,8 +150,8 @@ Mostly UI on top of plumbing that already exists.
 ## Quality
 
 - [ ] **End-to-end tests** (Playwright) for draw → reload → export. Unit tests
-      cover geometry, CRDT and export well, but
-      `CanvasInteractionController` has no tests.
+      cover geometry, CRDT, `CanvasInteractionController`, text formatting/lists,
+      bridge, and export well.
 - [ ] **Large-board benchmark.** A generated board with thousands of strokes
       and a few PDFs, to catch render and load regressions.
 - [ ] **Accessibility pass.** Keyboard focus through objects, screen-reader

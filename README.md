@@ -28,8 +28,9 @@ npm run build      # typecheck + production bundle in dist/
 
 - Click anywhere with the text tool (T) and type directly on the canvas
 - Multiline with automatic wrapping, a draggable width grip and content-driven height
-- Four bundled open-source fonts (Open Sans, Inter, Roboto, Lato), preset sizes in world units, colour and left/centre/right alignment
-- Text content is a `Y.Text`, so two replicas can type into the same box without clobbering each other
+- Four bundled open-source fonts (Open Sans, Inter, Roboto, Lato) with inline bold, italic and underline formatting (`Cmd/Ctrl+B/I/U`), preset sizes in world units, colour, optional background fill and left/centre/right alignment
+- Nested bullet and numbered lists with hanging indents, auto-continuation, auto-renumbering, `Tab`/`Shift+Tab` indentation, and depth-cycled bullet markers — controlled from a floating contextual toolbar near the active text box
+- Text content and inline formatting are stored in a `Y.Text`, so two replicas can edit the same box without clobbering each other
 
 ### Selection
 
@@ -54,7 +55,7 @@ npm run build      # typecheck + production bundle in dist/
 
 ### Themes and backgrounds
 
-Each board has its own background colour (Paper, White, Yellow, Grey, Charcoal or Chalkboard), picked from the board menu. It belongs to the board: PDF export fills the page with it, and dark mode leaves it alone.
+Each board has its own background colour (Paper, White, Yellow, Grey, Charcoal, Chalkboard, or any custom hex colour), picked from the board menu. It belongs to the board: PDF export fills the page with it, and dark mode leaves it alone.
 
 The app theme (Light, Dark or System) restyles only the toolbar, menus and board list. New ink and text default to a colour that stands out on the board's background; colours you have chosen, imported PDF pages and ink already drawn never change.
 

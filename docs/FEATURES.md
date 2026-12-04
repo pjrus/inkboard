@@ -36,24 +36,35 @@ codebase.
 - **Inline Editing**: Click anywhere with the Text tool (`T`) to create a text
   box; double-click an existing box to edit it via a DOM `<textarea>` overlay
   glued to the world-space box.
+- **Floating Text Toolbar & Inline Formatting**: A contextual floating menu
+  anchors near the active text box, switching between textbox options
+  (background fill, alignment, bullet/numbered lists, delete) and inline text
+  formatting (font, size, bold/italic/underline via `Cmd/Ctrl+B/I/U`, colour)
+  when text is highlighted.
+- **Nested Lists**: Bulleted (`- `) and numbered (`1. `) lists with
+  auto-continuation on `Enter`, automatic renumbering, hanging indents,
+  `Tab`/`Shift+Tab` nesting, HTML-style depth-cycled bullet markers (disc,
+  circle, square), and full PDF export parity.
 - **Tables**: Click **Table** in the toolbar to pick dimensions from an
   interactive grid (with optional shaded header row). Double-click any cell to
   edit inline (`Tab` / `Shift+Tab` / `Enter` navigate cells), add or remove
   rows and columns from the selection bar, rotate, recolour, lasso-select, and
   export to PDF as crisp vector lines and embedded text.
 - **Layout & Styling**: Four bundled offline fonts (`Open Sans`, `Inter`,
-  `Roboto`, `Lato`), preset world-space font sizes, text colour, optional
-  background fill, left/center/right alignment, draggable width grip, and
-  content-driven height.
+  `Roboto`, `Lato`) with regular, bold, italic, and bold-italic weights, preset
+  world-space font sizes, text colour, optional background fill,
+  left/center/right alignment, draggable width grip, and content-driven height.
 - **Clickable Links**: URLs in text boxes are underlined and open in a new tab
   when clicked in View mode.
-- **CRDT**: Text content is stored as a `Y.Text` for conflict-free concurrent
-  editing; tables are stored as `TableObject` maps in the board CRDT.
+- **CRDT**: Text content and inline formatting attributes (`bold`, `italic`,
+  `underline`) are stored in a `Y.Text` for conflict-free concurrent editing;
+  tables are stored as `TableObject` maps in the board CRDT.
 - **Files**: `src/text/fonts.ts`, `src/text/fontLoader.ts`,
-  `src/text/textLayout.ts`, `src/text/textMeasure.ts`, `src/text/links.ts`,
+  `src/text/textLayout.ts`, `src/text/textLists.ts`,
+  `src/text/textFormatting.ts`, `src/text/textMeasure.ts`, `src/text/links.ts`,
   `src/text/textCommands.ts`, `src/canvas/TextEditorOverlay.tsx`,
-  `src/canvas/tableGeometry.ts`, `src/canvas/TableCellEditorOverlay.tsx`,
-  `src/ui/TablePopover.tsx`.
+  `src/ui/TextToolbar.tsx`, `src/canvas/tableGeometry.ts`,
+  `src/canvas/TableCellEditorOverlay.tsx`, `src/ui/TablePopover.tsx`.
 
 ## 4. Selection, Lasso & Transforms
 
@@ -87,8 +98,20 @@ codebase.
 - **Backup & Restore**: Export/import all boards and referenced assets in a
   single `.inkboard` archive.
 - **Themes**: App chrome theme (`Light`, `Dark`, `System`) is local-only. Board
-  background colour (`Paper`, `White`, `Yellow`, `Grey`, `Charcoal`,
-  `Chalkboard`) belongs to the board CRDT and carries into PDF exports.
+  background colour supports 6 presets (`Paper`, `White`, `Yellow`, `Grey`,
+  `Charcoal`, `Chalkboard`) plus any custom hex colour (with automatic
+  luminance-based canvas contrast). It belongs to the board CRDT and carries
+  into PDF exports.
 - **Files**: `src/storage/db.ts`, `src/document/persistence.ts`,
   `src/boards/BoardRepository.ts`, `src/boards/BoardSession.ts`,
   `src/boards/backup.ts`, `src/theme/`.
+
+## 7. MCP Server & Local Live Bridge
+
+- **Local Live Bridge**: Opt-in `127.0.0.1` WebSocket bridge connecting the live
+  browser app to `packages/mcp-server` (`inkboard-mcp`) for reading boards,
+  rendering PNG previews, exporting PDFs, and applying CRDT-safe undoable edits.
+- **Offline Archive Backend**: Query and mutate `.inkboard` backup files without
+  the browser running.
+- **Files**: `src/bridge/`, `src/ui/McpBridgeDialog.tsx`,
+  `packages/mcp-server/`, `docs/MCP.md`.
