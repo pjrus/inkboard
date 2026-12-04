@@ -4,40 +4,47 @@ import { TEXT_BACKGROUND_PALETTE, useToolStore } from "../store/toolStore";
 import { ChevronIcon } from "./icons";
 import { Popover } from "./Popover";
 
+interface Props {
+  value?: string;
+  onChange?: (color?: string) => void;
+  label?: string;
+}
+
 /**
- * Background colour picker for text boxes.
- *
- * When text is selected, it updates the selection's background colour (or clears
- * it back to transparent). Otherwise, it configures the default background for
- * subsequent text boxes.
+ * Background colour picker for text boxes, tables, and table cells.
  */
-export function TextBackgroundPicker() {
+export function TextBackgroundPicker({
+  value,
+  onChange,
+  label: customLabel,
+}: Props = {}) {
   const toolBg = useToolStore((s) => s.textBackgroundColor);
   const setToolBg = useToolStore((s) => s.setTextBackgroundColor);
   const selection = useToolStore((s) => s.selection);
   const commands = useToolStore((s) => s.selectionCommands);
   const [open, setOpen] = useState(false);
 
-  const editingSelection = !!selection && selection.textIds.length > 0;
+  const controlled = onChange !== undefined;
+  const editingSelection = !controlled && !!selection && selection.textIds.length > 0;
   const summary = editingSelection && selection.backgroundColors
     ? summarise(selection.backgroundColors)
     : null;
-  const mixed = summary?.mixed ?? false;
-  const rawBg = summary ? summary.value : toolBg;
+  const mixed = controlled ? false : (summary?.mixed ?? false);
+  const rawBg = controlled ? value : (summary ? summary.value : toolBg);
   const currentBg = rawBg ?? "transparent";
   const isTransparent = currentBg === "transparent";
 
   const apply = (color?: string) => {
-    if (editingSelection && commands) commands.setTextBackground(color);
+    if (onChange) onChange(color);
+    else if (editingSelection && commands) commands.setTextBackground(color);
     else setToolBg(color);
   };
 
   const currentPreset = TEXT_BACKGROUND_PALETTE.find(
     (p) => p.value.toLowerCase() === currentBg.toLowerCase(),
   );
-  const label = editingSelection
-    ? "Text background"
-    : "Default text background";
+  const label = customLabel
+    ?? (editingSelection ? "Text background" : "Default text background");
 
   return (
     <div className="tb-anchor">

@@ -6,31 +6,40 @@ import { FONTS, getFont } from "../text/fonts";
 import { ChevronIcon } from "./icons";
 import { Popover } from "./Popover";
 
+interface Props {
+  value?: FontFamilyId | null;
+  onChange?: (font: FontFamilyId) => void;
+  label?: string;
+}
+
 /**
  * Font picker over the four bundled families.
  *
- * With text selected it retypes the selection; otherwise it configures the
- * next text box. Deliberately a short list: this is a note-taking canvas, not
- * a type foundry.
+ * When `onChange` is provided, runs in controlled mode (used by TableToolbar).
+ * Otherwise, retypes the active text selection or configures the next text box.
  */
-export function FontSelector() {
+export function FontSelector({ value, onChange, label: customLabel }: Props = {}) {
   const toolFont = useToolStore((s) => s.textFont);
   const setToolFont = useToolStore((s) => s.setTextFont);
   const selection = useToolStore((s) => s.selection);
   const commands = useToolStore((s) => s.selectionCommands);
   const [open, setOpen] = useState(false);
 
-  const editingSelection = !!selection && selection.textIds.length > 0;
+  const controlled = onChange !== undefined;
+  const editingSelection = !controlled && !!selection && selection.textIds.length > 0;
   const summary = editingSelection ? summarise(selection.fonts) : null;
-  const mixed = summary?.mixed ?? false;
-  const font = summary
+  const mixed = controlled ? value === null : (summary?.mixed ?? false);
+  const font = controlled
+    ? (value ?? toolFont)
+    : summary
     ? ((summary.value as FontFamilyId | null) ?? toolFont)
     : toolFont;
   const apply = (f: FontFamilyId) => {
-    if (editingSelection && commands) commands.setFont(f);
+    if (onChange) onChange(f);
+    else if (editingSelection && commands) commands.setFont(f);
     else setToolFont(f);
   };
-  const label = editingSelection ? "Selection font" : "Font";
+  const label = customLabel ?? (editingSelection ? "Selection font" : "Font");
 
   return (
     <div className="tb-anchor">

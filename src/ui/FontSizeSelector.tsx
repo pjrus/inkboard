@@ -5,31 +5,51 @@ import { FONT_SIZE_PRESETS, nextFontSizeStep } from "../text/textCommands";
 import { ChevronIcon } from "./icons";
 import { Popover } from "./Popover";
 
+interface Props {
+  value?: number | null;
+  onChange?: (size: number) => void;
+  onStep?: (direction: 1 | -1) => void;
+  label?: string;
+}
+
 /**
  * Font size as a preset list plus a stepper, matching the thickness control.
  * Sizes are world units, so text zooms with the rest of the canvas.
  */
-export function FontSizeSelector() {
+export function FontSizeSelector({
+  value,
+  onChange,
+  onStep,
+  label: customLabel,
+}: Props = {}) {
   const toolSize = useToolStore((s) => s.textFontSize);
   const setToolSize = useToolStore((s) => s.setTextFontSize);
   const selection = useToolStore((s) => s.selection);
   const commands = useToolStore((s) => s.selectionCommands);
   const [open, setOpen] = useState(false);
 
-  const editingSelection = !!selection && selection.textIds.length > 0;
+  const controlled = onChange !== undefined;
+  const editingSelection = !controlled && !!selection && selection.textIds.length > 0;
   const summary = editingSelection ? summarise(selection.fontSizes) : null;
-  const mixed = summary?.mixed ?? false;
-  const size = summary ? (summary.value ?? toolSize) : toolSize;
+  const mixed = controlled ? value === null : (summary?.mixed ?? false);
+  const size = controlled
+    ? (value ?? toolSize)
+    : summary
+    ? (summary.value ?? toolSize)
+    : toolSize;
 
   const setSize = (s: number) => {
-    if (editingSelection && commands) commands.setFontSize(s);
+    if (onChange) onChange(s);
+    else if (editingSelection && commands) commands.setFontSize(s);
     else setToolSize(s);
   };
   const step = (direction: 1 | -1) => {
-    if (editingSelection && commands) commands.adjustFontSize(direction);
+    if (onStep) onStep(direction);
+    else if (editingSelection && commands) commands.adjustFontSize(direction);
     else setToolSize(nextFontSizeStep(toolSize, direction));
   };
-  const label = editingSelection ? "Selection font size" : "Font size";
+  const label = customLabel
+    ?? (editingSelection ? "Selection font size" : "Font size");
 
   return (
     <div className="tb-anchor font-size-control">

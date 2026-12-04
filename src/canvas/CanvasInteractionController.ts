@@ -865,47 +865,31 @@ export class CanvasInteractionController {
     });
   }
 
-  toggleSelectedTableTextFormat(format: InlineFormatKey) {
+  private dispatchTableEvent(name: string, detail: Record<string, unknown>) {
     if (!this.editingTableCell) return;
-    window.dispatchEvent(
-      new CustomEvent("inkboard:toggle-table-format", { detail: { format } }),
-    );
+    window.dispatchEvent(new CustomEvent(name, { detail }));
+  }
+
+  toggleSelectedTableTextFormat(format: InlineFormatKey) {
+    this.dispatchTableEvent("inkboard:toggle-table-format", { format });
   }
 
   setSelectedTableTextSelectionFont(fontFamily: FontFamilyId) {
-    if (!this.editingTableCell) return;
-    window.dispatchEvent(
-      new CustomEvent("inkboard:format-table-selection", {
-        detail: { fontFamily },
-      }),
-    );
+    this.dispatchTableEvent("inkboard:format-table-selection", { fontFamily });
   }
 
   setSelectedTableTextSelectionFontSize(fontSize: number) {
-    if (!this.editingTableCell) return;
-    window.dispatchEvent(
-      new CustomEvent("inkboard:format-table-selection", {
-        detail: { fontSize },
-      }),
-    );
+    this.dispatchTableEvent("inkboard:format-table-selection", { fontSize });
   }
 
   adjustSelectedTableTextSelectionFontSize(direction: 1 | -1) {
-    if (!this.editingTableCell) return;
-    window.dispatchEvent(
-      new CustomEvent("inkboard:format-table-selection", {
-        detail: { fontSizeDirection: direction },
-      }),
-    );
+    this.dispatchTableEvent("inkboard:format-table-selection", {
+      fontSizeDirection: direction,
+    });
   }
 
   setSelectedTableTextSelectionColor(color: string) {
-    if (!this.editingTableCell) return;
-    window.dispatchEvent(
-      new CustomEvent("inkboard:format-table-selection", {
-        detail: { color },
-      }),
-    );
+    this.dispatchTableEvent("inkboard:format-table-selection", { color });
   }
 
   clearSelectedTableCellContent() {
@@ -1451,33 +1435,12 @@ export class CanvasInteractionController {
             return;
           }
         }
-        let pendingTableCell:
-          | {
-            tableId: string;
-            row: number;
-            col: number;
-            alreadySelectedCell: boolean;
-          }
-          | undefined;
-        if (
-          table
-          && this.selectedIds.size === 1
-          && this.selectedIds.has(table.id)
-          && !e.shiftKey
-        ) {
-          const hit = hitTestTableCell(table, wp);
-          if (hit) {
-            pendingTableCell = {
-              tableId: table.id,
-              row: hit.row,
-              col: hit.col,
-              alreadySelectedCell:
-                this.selectedTableCell?.tableId === table.id
-                && this.selectedTableCell.row === hit.row
-                && this.selectedTableCell.col === hit.col,
-            };
-          }
-        }
+        const pendingTableCell = table
+            && this.selectedIds.size === 1
+            && this.selectedIds.has(table.id)
+            && !e.shiftKey
+          ? this.makePendingTableCell(table, wp)
+          : undefined;
         this.state = {
           type: "movingSelection",
           pointerId: e.pointerId,
@@ -1544,6 +1507,20 @@ export class CanvasInteractionController {
     this.updateCursor();
   }
 
+  private makePendingTableCell(table: TableObject, wp: Point) {
+    const hit = hitTestTableCell(table, wp);
+    if (!hit) return undefined;
+    return {
+      tableId: table.id,
+      row: hit.row,
+      col: hit.col,
+      alreadySelectedCell:
+        this.selectedTableCell?.tableId === table.id
+        && this.selectedTableCell.row === hit.row
+        && this.selectedTableCell.col === hit.col,
+    };
+  }
+
   /**
    * 3-level table interaction:
    * 1. First click on an unselected table selects the whole table.
@@ -1567,24 +1544,15 @@ export class CanvasInteractionController {
       this.setSelectedTableCell(null);
     }
     this.publishSelection();
-    const hit = hitTestTableCell(table, wp);
     if (doubled) {
-      const target = hit ?? { row: 0, col: 0 };
+      const target = hitTestTableCell(table, wp) ?? { row: 0, col: 0 };
       e.preventDefault();
       this.beginTableCellEdit(table.id, target.row, target.col);
       this.state = { type: "idle" };
       return;
     }
-    const pendingTableCell = wasSoleTable && !e.shiftKey && hit
-      ? {
-        tableId: table.id,
-        row: hit.row,
-        col: hit.col,
-        alreadySelectedCell:
-          this.selectedTableCell?.tableId === table.id
-          && this.selectedTableCell.row === hit.row
-          && this.selectedTableCell.col === hit.col,
-      }
+    const pendingTableCell = wasSoleTable && !e.shiftKey
+      ? this.makePendingTableCell(table, wp)
       : undefined;
     this.state = {
       type: "movingSelection",

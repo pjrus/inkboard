@@ -7,10 +7,18 @@ import { Popover } from "./Popover";
 interface Props {
   /** "text" targets the text tool (or selected text); "selection" targets the current selection. */
   mode?: "selection" | "text";
+  value?: string | null;
+  onChange?: (color: string) => void;
+  label?: string;
 }
 
-/** Colour picker for the currently selected objects or the active text tool. */
-export function ColourPicker({ mode = "selection" }: Props) {
+/** Colour picker for the currently selected objects, active text tool, or controlled target. */
+export function ColourPicker({
+  mode = "selection",
+  value,
+  onChange,
+  label: customLabel,
+}: Props) {
   const penColor = useToolStore((s) => s.penColor ?? s.color);
   const textColor = useToolStore((s) => s.textColor);
   const setTextColor = useToolStore((s) => s.setTextColor);
@@ -18,24 +26,33 @@ export function ColourPicker({ mode = "selection" }: Props) {
   const commands = useToolStore((s) => s.selectionCommands);
   const [open, setOpen] = useState(false);
 
-  const editingSelection = mode === "text"
-    ? !!selection && selection.textIds.length > 0
-    : !!selection;
+  const controlled = onChange !== undefined;
+  const editingSelection = !controlled
+    && (mode === "text"
+      ? !!selection && selection.textIds.length > 0
+      : !!selection);
   const summary = editingSelection && selection
     ? summarise(selection.colors)
     : null;
-  const mixed = summary?.mixed ?? false;
-  const color = summary?.value ?? (mode === "text" ? textColor : penColor);
+  const mixed = controlled ? value === null : (summary?.mixed ?? false);
+  const color = controlled
+    ? (value ?? textColor)
+    : (summary?.value ?? (mode === "text" ? textColor : penColor));
   const setColor = (c: string) => {
+    if (onChange) {
+      onChange(c);
+      return;
+    }
     if (editingSelection && commands) commands.setColor(c);
     if (mode === "text") setTextColor(c);
   };
   const current = PALETTE.find(
     (p) => p.value.toLowerCase() === color.toLowerCase(),
   );
-  const label = mode === "text"
-    ? (editingSelection ? "Text colour" : "Default text colour")
-    : "Selection colour";
+  const label = customLabel
+    ?? (mode === "text"
+      ? (editingSelection ? "Text colour" : "Default text colour")
+      : "Selection colour");
 
   return (
     <div className="tb-anchor">

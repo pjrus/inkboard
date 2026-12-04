@@ -91,6 +91,16 @@ export const boardRepository = {
   },
 
   async storageUsed(): Promise<number> {
+    if (typeof navigator !== "undefined" && navigator.storage?.estimate) {
+      try {
+        const est = await navigator.storage.estimate();
+        if (typeof est.usage === "number" && Number.isFinite(est.usage)) {
+          return est.usage;
+        }
+      } catch {
+        // Fall through to Dexie scan when StorageManager is unavailable.
+      }
+    }
     const db = getDB();
     let total = 0;
     await db.assets.each((a) => {
