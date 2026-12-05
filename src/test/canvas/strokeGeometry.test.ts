@@ -151,4 +151,55 @@ describe("stroke width consistency before and after commit", () => {
       );
     }
   });
+
+  it("keeps already-drawn outline segments locked as new points arrive mid-stroke", () => {
+    const fastSweep = Array.from({ length: 20 }, (_, i) => ({
+      x: i * 25,
+      y: Math.sin(i / 2.5) * 40,
+      pressure: 0.5,
+    }));
+    const tightArc = Array.from({ length: 30 }, (_, i) => ({
+      x: 100 + Math.cos(i * 0.18) * 18,
+      y: 100 + Math.sin(i * 0.18) * 18,
+      pressure: 0.5,
+    }));
+    const wideArc = Array.from({ length: 30 }, (_, i) => ({
+      x: 100 + Math.cos(i * 0.18) * 50,
+      y: 100 + Math.sin(i * 0.18) * 50,
+      pressure: 0.5,
+    }));
+
+    const cases: {
+      tool: "pen" | "pencil" | "highlighter";
+      width: number;
+      pts: { x: number; y: number; pressure: number; }[];
+    }[] = [
+      { tool: "pen", width: 4, pts: fastSweep },
+      { tool: "pencil", width: 4, pts: fastSweep },
+      { tool: "highlighter", width: 20, pts: fastSweep },
+      { tool: "pen", width: 4, pts: tightArc },
+      { tool: "pencil", width: 4, pts: tightArc },
+      { tool: "highlighter", width: 20, pts: wideArc },
+    ];
+
+    for (const { tool, width, pts } of cases) {
+      for (let n = 10; n < pts.length; n++) {
+        const prev = strokeOutline(pts.slice(0, n), tool, width, false);
+        const next = strokeOutline(pts.slice(0, n + 1), tool, width, false);
+        // Compare earlier left-edge and right-edge body vertices (excluding the
+        // trailing tip & caps: 28 end-cap + 13 start-cap vertices).
+        const check = Math.max(1, Math.floor((prev.length - 41) / 4));
+        for (let i = 0; i < check; i++) {
+          expect(
+            Math.hypot(prev[i][0] - next[i][0], prev[i][1] - next[i][1]),
+          ).toBeLessThan(1e-6);
+          const rPrev = prev[prev.length - 14 - i];
+          const rNext = next[next.length - 14 - i];
+          expect(
+            Math.hypot(rPrev[0] - rNext[0], rPrev[1] - rNext[1]),
+          ).toBeLessThan(1e-6);
+        }
+      }
+    }
+  });
 });

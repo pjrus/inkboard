@@ -52,6 +52,7 @@ import {
 import {
   computeBounds,
   HIGHLIGHTER_WIDTH_FACTOR,
+  liveSmoothingFactor,
   polygonBounds,
   simplifyPoints,
   splitStroke,
@@ -1753,6 +1754,7 @@ export class CanvasInteractionController {
           s.width * 0.1,
         );
         const minDist2 = minDist * minDist;
+        const smoothAlpha = liveSmoothingFactor(s.tool);
         for (const ce of events.length ? events : [e]) {
           let wp = screenToWorld(
             { x: ce.clientX - left, y: ce.clientY - top },
@@ -1778,8 +1780,15 @@ export class CanvasInteractionController {
             if (dx * dx + dy * dy < minDist2 && !pressureChanged) {
               continue;
             }
+            const alpha = ce.shiftKey ? 1 : smoothAlpha;
+            s.points.push({
+              x: last.x + dx * alpha,
+              y: last.y + dy * alpha,
+              pressure,
+            });
+          } else {
+            s.points.push({ x: wp.x, y: wp.y, pressure });
           }
-          s.points.push({ x: wp.x, y: wp.y, pressure });
         }
         this.renderer.invalidateOverlay();
         return;

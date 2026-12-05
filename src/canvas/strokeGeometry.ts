@@ -1,4 +1,7 @@
-import { getStroke } from "perfect-freehand";
+import {
+  getStrokeOutlinePoints,
+  type StrokePoint as PFStrokePoint,
+} from "perfect-freehand";
 import type { Bounds, PenTool, StrokePoint } from "../document/schema";
 
 /**
@@ -12,15 +15,18 @@ export function strokeOptions(
   _hasPressure = false,
 ) {
   // Never use perfect-freehand's simulated pressure: it derives width from
-  // inter-point spacing, so RDP simplification on stroke commit would cause
-  // strokes to visibly shrink or thicken as soon as drawing finishes.
-  // Real stylus pressure is still honoured via `thinning` and per-point
-  // pressure values; non-pressure input stays at a uniform 0.5 pressure.
+  // inter-point spacing, so point density differences would cause strokes to
+  // visibly shrink or thicken.
+  //
+  // Keep `streamline: 0` and `last: false` here: input smoothing is applied
+  // causally during pointermove before points enter the stroke buffer, so
+  // already-drawn segments never shift retroactively as new points arrive or
+  // when the pointer is released.
   const base = {
     size: width,
     smoothing: 0.5,
-    streamline: 0.45,
-    last: true,
+    streamline: 0,
+    last: false,
     simulatePressure: false,
   };
   if (tool === "highlighter") {
@@ -29,9 +35,19 @@ export function strokeOptions(
   }
   if (tool === "pencil") {
     // Slightly more responsive to pressure than the highlighter, never vanishing.
-    return { ...base, thinning: 0.4, smoothing: 0.4, streamline: 0.35 };
+    return { ...base, thinning: 0.4, smoothing: 0.4 };
   }
   return { ...base, thinning: 0.5 };
+}
+
+/**
+ * Causal exponential smoothing factor for live pointer input (0..1, higher =
+ * tighter tracking of raw pointer position). Applied once per incoming sample
+ * during pointermove so stored points are already smoothed and never shift
+ * retroactively as subsequent points arrive or when the pointer lifts.
+ */
+export function liveSmoothingFactor(tool: PenTool): number {
+  return tool === "pencil" ? 0.72 : 0.65;
 }
 
 /** Highlighter nib is this many times the chosen thickness. */
@@ -42,6 +58,60 @@ export function strokeAlpha(tool: PenTool): number {
   return tool === "highlighter" ? 0.4 : tool === "pencil" ? 0.82 : 1;
 }
 
+/**
+ * Strictly causal conversion from stored stroke points to perfect-freehand
+ * StrokePoints. Unlike perfect-freehand's built-in `getStrokePoints`, this:
+ *   - never snaps the final point to an un-streamlined position (`last: true`),
+ *   - never subdivides 2-point strokes differently from 3+ point strokes, and
+ *   - never skips early points while `runningLength < size`.
+ * As a result, appending point N+1 leaves StrokePoints [0..N] bit-for-bit
+ * unchanged, eliminating both mid-stroke flexing and pointer-up snapping.
+ */
+function buildCausalStrokePoints(points: StrokePoint[]): PFStrokePoint[] {
+  if (points.length === 0) return [];
+  const normalized = points.length === 1
+    ? [
+      points[0],
+      {
+        x: points[0].x + 0.01,
+        y: points[0].y,
+        pressure: points[0].pressure ?? 0.5,
+      },
+    ]
+    : points;
+
+  const p0 = normalized[0];
+  const first: PFStrokePoint = {
+    point: [p0.x, p0.y],
+    pressure: p0.pressure ?? 0.5,
+    vector: [1, 1],
+    distance: 0,
+    runningLength: 0,
+  };
+  const out: PFStrokePoint[] = [first];
+  let prev = first;
+  let runningLength = 0;
+
+  for (let i = 1; i < normalized.length; i++) {
+    const p = normalized[i];
+    const dx = prev.point[0] - p.x;
+    const dy = prev.point[1] - p.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist === 0) continue;
+    runningLength += dist;
+    prev = {
+      point: [p.x, p.y],
+      pressure: p.pressure ?? 0.5,
+      vector: [dx / dist, dy / dist],
+      distance: dist,
+      runningLength,
+    };
+    out.push(prev);
+  }
+  out[0].vector = out[1]?.vector ?? [0, 0];
+  return out;
+}
+
 /** Outline polygon (world units) for a stroke. */
 export function strokeOutline(
   points: StrokePoint[],
@@ -50,13 +120,11 @@ export function strokeOutline(
   hasPressure = false,
 ): number[][] {
   if (points.length === 0) return [];
-  const input = points.length === 1
-    ? [
-      [points[0].x, points[0].y, points[0].pressure ?? 0.5],
-      [points[0].x + 0.01, points[0].y, points[0].pressure ?? 0.5],
-    ]
-    : points.map((p) => [p.x, p.y, p.pressure ?? 0.5]);
-  return getStroke(input, strokeOptions(tool, width, hasPressure));
+  const strokePoints = buildCausalStrokePoints(points);
+  return getStrokeOutlinePoints(
+    strokePoints,
+    strokeOptions(tool, width, hasPressure),
+  );
 }
 
 export function computeBounds(points: StrokePoint[], width: number): Bounds {
