@@ -138,4 +138,17 @@ describe("stroke width consistency before and after commit", () => {
       }
     }
   });
+
+  it("produces an identical outline for a single-point tap before and after commit", () => {
+    const liveDot = [{ x: 50, y: 50, pressure: 0.5 }];
+    const committedDot = [
+      { x: 50, y: 50, pressure: 0.5 },
+      { x: 50.01, y: 50, pressure: 0.5 },
+    ];
+    for (const tool of ["pen", "pencil", "highlighter"] as const) {
+      expect(strokeOutline(liveDot, tool, 4, false)).toEqual(
+        strokeOutline(committedDot, tool, 4, false),
+      );
+    }
+  });
 });

@@ -2,12 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CanvasInteractionController } from "../../canvas/CanvasInteractionController";
 import type { CanvasRenderer } from "../../canvas/CanvasRenderer";
 import { DEFAULT_VIEWPORT } from "../../canvas/coordinates";
+import { strokeOutline } from "../../canvas/strokeGeometry";
 import { createTableData } from "../../canvas/tableGeometry";
 import { CanvasDocument } from "../../document/crdt";
 import {
   DEFAULT_LASSO_FILTER,
+  type StrokeObject,
   type TableObject,
   type Tool,
+  unpackPoints,
 } from "../../document/schema";
 
 function makeFakeElement() {
@@ -558,6 +561,181 @@ describe("CanvasInteractionController", () => {
       }),
     );
     expect(renderer.tableResize).toBeNull();
+
+    controller.destroy();
+    doc.destroy();
+  });
+
+  it("keeps stroke outline identical between live preview and committed stroke on release", () => {
+    const { el, doc, renderer, controller, setTool } = setup("pen");
+
+    const drawAndCompare = (
+      tool: "pen" | "pencil" | "highlighter",
+      pointerType: "mouse" | "pen" | "touch",
+      samples: { x: number; y: number; pressure?: number; }[],
+    ) => {
+      setTool(tool);
+      const first = samples[0];
+      el.dispatch(
+        "pointerdown",
+        makePointerEvent({
+          type: "pointerdown",
+          pointerId: 10,
+          pointerType,
+          clientX: first.x,
+          clientY: first.y,
+          pressure: first.pressure ?? 0.5,
+        }),
+      );
+      for (let i = 1; i < samples.length; i++) {
+        el.dispatch(
+          "pointermove",
+          makePointerEvent({
+            type: "pointermove",
+            pointerId: 10,
+            pointerType,
+            clientX: samples[i].x,
+            clientY: samples[i].y,
+            pressure: samples[i].pressure ?? 0.5,
+          }),
+        );
+      }
+      expect(renderer.activeStroke).not.toBeNull();
+      const live = renderer.activeStroke!;
+      const liveOutline = strokeOutline(
+        live.points.slice(),
+        live.tool,
+        live.width,
+        live.hasPressure,
+      );
+
+      const last = samples[samples.length - 1];
+      el.dispatch(
+        "pointerup",
+        makePointerEvent({
+          type: "pointerup",
+          pointerId: 10,
+          pointerType,
+          clientX: last.x,
+          clientY: last.y,
+          pressure: last.pressure ?? 0.5,
+        }),
+      );
+
+      const strokes = doc
+        .getAll()
+        .filter((o): o is StrokeObject => o.type === "stroke");
+      const committed = strokes[strokes.length - 1];
+      const committedOutline = strokeOutline(
+        unpackPoints(committed.points),
+        committed.tool,
+        committed.width,
+      );
+      expect(committedOutline).toEqual(liveOutline);
+      return committed;
+    };
+
+    // Sharp L-shaped corner (previously jumped 35+ px due to RDP + streamline)
+    const corner = [];
+    for (let i = 0; i <= 50; i++) corner.push({ x: i * 2, y: 0 });
+    for (let i = 1; i <= 50; i++) corner.push({ x: 100, y: i * 2 });
+    drawAndCompare("pen", "mouse", corner);
+
+    // Stylus straight line with varying pressure (previously flattened by RDP)
+    const pressureLine = Array.from({ length: 40 }, (_, i) => ({
+      x: i * 4,
+      y: 20,
+      pressure: 0.1 + 0.85 * Math.sin((i / 39) * Math.PI),
+    }));
+    const committedPressure = drawAndCompare("pen", "pen", pressureLine);
+    const pressures = unpackPoints(committedPressure.points).map(
+      (p) => p.pressure ?? 0.5,
+    );
+    expect(Math.max(...pressures) - Math.min(...pressures)).toBeGreaterThan(
+      0.7,
+    );
+
+    // Tight detailed loop with pencil
+    const loop = Array.from({ length: 60 }, (_, i) => {
+      const a = (i / 59) * Math.PI * 2;
+      return { x: 100 + Math.cos(a) * 12, y: 100 + Math.sin(a) * 12 };
+    });
+    drawAndCompare("pencil", "touch", loop);
+
+    // Fast sweeping highlighter stroke
+    const sweep = Array.from({ length: 25 }, (_, i) => ({
+      x: i * 16,
+      y: 200 + Math.sin(i / 4) * 30,
+    }));
+    drawAndCompare("highlighter", "mouse", sweep);
+
+    // Single-point tap
+    drawAndCompare("pen", "mouse", [{ x: 40, y: 40 }]);
+
+    controller.destroy();
+    doc.destroy();
+  });
+
+  it("filters sub-pixel jitter live while preserving stylus pressure changes", () => {
+    const { el, doc, renderer, controller } = setup("pen");
+
+    // Mouse micro-jitter (< 0.3px) is dropped live
+    el.dispatch(
+      "pointerdown",
+      makePointerEvent({
+        pointerType: "mouse",
+        pointerId: 1,
+        clientX: 100,
+        clientY: 100,
+      }),
+    );
+    for (let i = 1; i <= 10; i++) {
+      el.dispatch(
+        "pointermove",
+        makePointerEvent({
+          type: "pointermove",
+          pointerType: "mouse",
+          pointerId: 1,
+          clientX: 100 + i * 0.01,
+          clientY: 100,
+        }),
+      );
+    }
+    expect(renderer.activeStroke!.points).toHaveLength(1);
+    el.dispatch(
+      "pointerup",
+      makePointerEvent({
+        type: "pointerup",
+        pointerType: "mouse",
+        pointerId: 1,
+        clientX: 100,
+        clientY: 100,
+      }),
+    );
+
+    // Stylus pressure change on a stationary point is kept live
+    el.dispatch(
+      "pointerdown",
+      makePointerEvent({
+        pointerType: "pen",
+        pointerId: 2,
+        clientX: 200,
+        clientY: 200,
+        pressure: 0.2,
+      }),
+    );
+    el.dispatch(
+      "pointermove",
+      makePointerEvent({
+        type: "pointermove",
+        pointerType: "pen",
+        pointerId: 2,
+        clientX: 200.01,
+        clientY: 200,
+        pressure: 0.8,
+      }),
+    );
+    expect(renderer.activeStroke!.points).toHaveLength(2);
 
     controller.destroy();
     doc.destroy();

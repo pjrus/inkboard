@@ -49,7 +49,13 @@ export function strokeOutline(
   width: number,
   hasPressure = false,
 ): number[][] {
-  const input = points.map((p) => [p.x, p.y, p.pressure ?? 0.5]);
+  if (points.length === 0) return [];
+  const input = points.length === 1
+    ? [
+      [points[0].x, points[0].y, points[0].pressure ?? 0.5],
+      [points[0].x + 0.01, points[0].y, points[0].pressure ?? 0.5],
+    ]
+    : points.map((p) => [p.x, p.y, p.pressure ?? 0.5]);
   return getStroke(input, strokeOptions(tool, width, hasPressure));
 }
 

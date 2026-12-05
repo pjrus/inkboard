@@ -515,6 +515,7 @@ export class CanvasRenderer {
   destroy() {
     for (const d of this.disposers) d();
     if (this.rafId !== null) cancelAnimationFrame(this.rafId);
+    this.overlayCanvas.style.mixBlendMode = "";
     this.imageCache.clear();
     this.pathCache.clear();
   }
@@ -937,6 +938,24 @@ export class CanvasRenderer {
     ctx.strokeRect(b.minX, b.minY, w, h);
   }
 
+  private fillStrokePath(
+    ctx: CanvasRenderingContext2D,
+    path: Path2D,
+    tool: PenTool,
+    color: string,
+    useCanvasMultiply: boolean,
+  ) {
+    ctx.fillStyle = tool === "pencil" ? pencilFill(ctx, color) : color;
+    ctx.globalAlpha = strokeAlpha(tool);
+    // Multiply keeps text and PDF content under the highlight readable.
+    if (useCanvasMultiply && tool === "highlighter") {
+      ctx.globalCompositeOperation = "multiply";
+    }
+    ctx.fill(path);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = 1;
+  }
+
   private drawStroke(
     ctx: CanvasRenderingContext2D,
     stroke: StrokeObject,
@@ -955,17 +974,7 @@ export class CanvasRenderer {
       ctx.lineJoin = "round";
       ctx.stroke(path);
     }
-    ctx.fillStyle = stroke.tool === "pencil"
-      ? pencilFill(ctx, stroke.color)
-      : stroke.color;
-    ctx.globalAlpha = strokeAlpha(stroke.tool);
-    // Multiply keeps text and PDF content under the highlight readable.
-    if (stroke.tool === "highlighter") {
-      ctx.globalCompositeOperation = "multiply";
-    }
-    ctx.fill(path);
-    ctx.globalCompositeOperation = "source-over";
-    ctx.globalAlpha = 1;
+    this.fillStrokePath(ctx, path, stroke.tool, stroke.color, true);
   }
 
   private drawTable(ctx: CanvasRenderingContext2D, table: TableObject) {
@@ -1353,17 +1362,25 @@ export class CanvasRenderer {
     ctx.clearRect(0, 0, width * dpr, height * dpr);
     this.applyWorldTransform(ctx);
 
+    const isLiveHighlighter = this.activeStroke?.tool === "highlighter"
+      && this.activeStroke.points.length > 0;
+    // The overlay canvas is transparent, so Canvas2D "multiply" inside it
+    // would only blend against transparent pixels and wash out dark content
+    // underneath until pointerup. CSS mix-blend-mode: multiply composites the
+    // live highlighter against staticCanvas with the exact same formula as
+    // committed highlighter strokes.
+    this.overlayCanvas.style.mixBlendMode = isLiveHighlighter ? "multiply" : "";
+
     if (this.activeStroke && this.activeStroke.points.length > 0) {
       const s = this.activeStroke;
       const outline = strokeOutline(s.points, s.tool, s.width, s.hasPressure);
-      ctx.fillStyle = s.tool === "pencil" ? pencilFill(ctx, s.color) : s.color;
-      ctx.globalAlpha = strokeAlpha(s.tool);
-      if (s.tool === "highlighter") {
-        ctx.globalCompositeOperation = "multiply";
-      }
-      ctx.fill(outlineToPath(outline));
-      ctx.globalCompositeOperation = "source-over";
-      ctx.globalAlpha = 1;
+      this.fillStrokePath(
+        ctx,
+        outlineToPath(outline),
+        s.tool,
+        s.color,
+        false,
+      );
     }
 
     if (this.lassoPath && this.lassoPath.length > 1) {

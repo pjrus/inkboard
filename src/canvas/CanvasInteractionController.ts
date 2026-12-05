@@ -1748,6 +1748,11 @@ export class CanvasInteractionController {
           : [e];
         const left = e.clientX - sp.x;
         const top = e.clientY - sp.y;
+        const minDist = Math.min(
+          screenLengthToWorld(0.5, this.viewport),
+          s.width * 0.1,
+        );
+        const minDist2 = minDist * minDist;
         for (const ce of events.length ? events : [e]) {
           let wp = screenToWorld(
             { x: ce.clientX - left, y: ce.clientY - top },
@@ -1763,19 +1768,18 @@ export class CanvasInteractionController {
               wp = { x: first.x, y: wp.y };
             }
           }
+          const pressure = s.hasPressure ? ce.pressure : 0.5;
           const last = s.points[s.points.length - 1];
-          if (
-            last
-            && Math.abs(last.x - wp.x) < 1e-3
-            && Math.abs(last.y - wp.y) < 1e-3
-          ) {
-            continue;
+          if (last) {
+            const dx = wp.x - last.x;
+            const dy = wp.y - last.y;
+            const pressureChanged = s.hasPressure
+              && Math.abs((last.pressure ?? 0.5) - pressure) >= 0.02;
+            if (dx * dx + dy * dy < minDist2 && !pressureChanged) {
+              continue;
+            }
           }
-          s.points.push({
-            x: wp.x,
-            y: wp.y,
-            pressure: s.hasPressure ? ce.pressure : 0.5,
-          });
+          s.points.push({ x: wp.x, y: wp.y, pressure });
         }
         this.renderer.invalidateOverlay();
         return;
@@ -2112,9 +2116,10 @@ export class CanvasInteractionController {
     let pts = s.points;
     if (pts.length === 0) return;
     if (pts.length === 1) pts = [pts[0], { ...pts[0], x: pts[0].x + 0.01 }];
-    // Light simplification: drop samples that deviate less than a small
-    // fraction of the stroke width. Handwriting detail is preserved.
-    pts = simplifyPoints(pts, s.width * 0.08);
+    // Commit the exact points rendered during live drawing (sub-pixel jitter is
+    // already filtered during pointermove). Post-release RDP simplification
+    // alters perfect-freehand's point-count-dependent streamline EMA and drops
+    // stylus pressure samples, causing strokes to jump when the pointer lifts.
     this.doc.addStroke({
       tool: s.tool,
       color: s.color,
