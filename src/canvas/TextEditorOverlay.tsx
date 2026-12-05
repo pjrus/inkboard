@@ -8,6 +8,7 @@ import {
 } from "../document/schema";
 import { useToolStore } from "../store/toolStore";
 import { getFont } from "../text/fonts";
+import { fontSizeShortcutDirection } from "../text/textCommands";
 import {
   activeFormatInRange,
   EMPTY_FORMAT,
@@ -327,6 +328,13 @@ export function TextEditorOverlay({
             return;
           }
           if (e.metaKey || e.ctrlKey) {
+            const sizeDir = fontSizeShortcutDirection(e);
+            if (sizeDir !== null) {
+              e.preventDefault();
+              doc.adjustTextFontSizes([objectId], sizeDir);
+              force((n) => n + 1);
+              return;
+            }
             const k = e.key.toLowerCase();
             if (k === "b" || k === "i" || k === "u") {
               e.preventDefault();

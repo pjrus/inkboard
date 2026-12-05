@@ -18,6 +18,7 @@ import type {
 import { type ExportChoice, ExportDialog } from "../export/ExportDialog";
 import { importPDF, type InspectedPDF, inspectPDF } from "../pdf/PDFImporter";
 import { useToolStore } from "../store/toolStore";
+import { fontSizeShortcutDirection } from "../text/textCommands";
 import { CropBar } from "../ui/CropBar";
 import { ImportPDFDialog } from "../ui/ImportPDFDialog";
 import { ImportProgressToast } from "../ui/ImportProgressToast";
@@ -235,6 +236,19 @@ export function BoardView({ boardId, onBack }: Props) {
         resetZoom();
         return;
       }
+      const sizeDir = fontSizeShortcutDirection(e);
+      if (sizeDir !== null && !viewing && store.selectionCommands) {
+        if (store.selectedTableCell) {
+          e.preventDefault();
+          store.selectionCommands.adjustTableCellFontSize(sizeDir);
+          return;
+        }
+        if (store.selection && store.selection.textIds.length > 0) {
+          e.preventDefault();
+          store.selectionCommands.adjustFontSize(sizeDir);
+          return;
+        }
+      }
       if (mod) return;
       // V toggles the mode, and works in either direction.
       if (e.key.toLowerCase() === "v") {
@@ -246,15 +260,19 @@ export function BoardView({ boardId, onBack }: Props) {
       if (store.canvasMode === "view") return;
       const sel = store.selection;
       const cmds = store.selectionCommands;
-      if (
-        sel
-        && cmds
-        && sel.strokeIds.length > 0
-        && (e.key === "[" || e.key === "]")
-      ) {
-        e.preventDefault();
-        cmds.adjustWidth(e.key === "]" ? 1 : -1);
-        return;
+      if ((e.key === "[" || e.key === "]") && cmds) {
+        const dir: 1 | -1 = e.key === "]" ? 1 : -1;
+        if (store.selectedTableCell) {
+          e.preventDefault();
+          cmds.adjustTableCellFontSize(dir);
+          return;
+        }
+        if (sel && (sel.strokeIds.length > 0 || sel.textIds.length > 0)) {
+          e.preventDefault();
+          if (sel.strokeIds.length > 0) cmds.adjustWidth(dir);
+          if (sel.textIds.length > 0) cmds.adjustFontSize(dir);
+          return;
+        }
       }
       switch (e.key.toLowerCase()) {
         case "p":

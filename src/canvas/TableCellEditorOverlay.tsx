@@ -8,7 +8,10 @@ import type {
 } from "../document/schema";
 import { useToolStore } from "../store/toolStore";
 import { getFont } from "../text/fonts";
-import { nextFontSizeStep } from "../text/textCommands";
+import {
+  fontSizeShortcutDirection,
+  nextFontSizeStep,
+} from "../text/textCommands";
 import {
   activeFormatInRange,
   activeRunStyleInRange,
@@ -521,6 +524,19 @@ export function TableCellEditorOverlay({
             return;
           }
           if (e.metaKey || e.ctrlKey) {
+            const sizeDir = fontSizeShortcutDirection(e);
+            if (sizeDir !== null) {
+              e.preventDefault();
+              const el = editorRef.current;
+              const offsets = el ? getSelectionOffsets(el) : null;
+              if (offsets && offsets.end > offsets.start) {
+                applySelectionAttrs({ fontSizeDirection: sizeDir });
+              } else {
+                doc.adjustTableCellFontSize(tableId, row, col, sizeDir);
+                force((n) => n + 1);
+              }
+              return;
+            }
             const k = e.key.toLowerCase();
             if (k === "b" || k === "i" || k === "u") {
               e.preventDefault();

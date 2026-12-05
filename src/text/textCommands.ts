@@ -17,3 +17,20 @@ export function nextFontSizeStep(size: number, direction: 1 | -1): number {
   const beyond = direction === 1 ? size * 1.25 : size / 1.25;
   return clampFontSize(nextStep(FONT_SIZE_PRESETS, size, direction, beyond));
 }
+
+/**
+ * Map a keyboard event to a font-size step direction:
+ * - `Cmd/Ctrl + Shift + .` (`>`) -> `1` (larger)
+ * - `Cmd/Ctrl + Shift + ,` (`<`) -> `-1` (smaller)
+ */
+export function fontSizeShortcutDirection(
+  e: Pick<
+    KeyboardEvent,
+    "metaKey" | "ctrlKey" | "shiftKey" | "altKey" | "key" | "code"
+  >,
+): 1 | -1 | null {
+  if (!(e.metaKey || e.ctrlKey) || !e.shiftKey || e.altKey) return null;
+  if (e.key === ">" || e.code === "Period") return 1;
+  if (e.key === "<" || e.code === "Comma") return -1;
+  return null;
+}

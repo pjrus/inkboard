@@ -7,7 +7,10 @@ import { DocumentPersistence } from "../../document/persistence";
 import type { StrokeObject } from "../../document/schema";
 import { nextWidthStep, summarise } from "../../document/strokeCommands";
 import { InkboardDB, setDB } from "../../storage/db";
-import { nextFontSizeStep } from "../../text/textCommands";
+import {
+  fontSizeShortcutDirection,
+  nextFontSizeStep,
+} from "../../text/textCommands";
 
 const stroke = (width: number, color = "#000") => ({
   tool: "pen" as const,
@@ -33,6 +36,32 @@ describe("width steps", () => {
     expect(nextFontSizeStep(64, 1)).toBe(80);
     expect(nextFontSizeStep(12, -1)).toBeCloseTo(9.6);
     expect(nextFontSizeStep(200, 1)).toBe(200);
+  });
+
+  it("maps Cmd/Ctrl+Shift+. and Cmd/Ctrl+Shift+, to font size directions", () => {
+    const base = {
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+      key: "",
+      code: "",
+    };
+    expect(
+      fontSizeShortcutDirection({ ...base, metaKey: true, shiftKey: true, key: ">", code: "Period" }),
+    ).toBe(1);
+    expect(
+      fontSizeShortcutDirection({ ...base, ctrlKey: true, shiftKey: true, key: "<", code: "Comma" }),
+    ).toBe(-1);
+    expect(
+      fontSizeShortcutDirection({ ...base, metaKey: true, shiftKey: true, key: ".", code: "Period" }),
+    ).toBe(1);
+    expect(
+      fontSizeShortcutDirection({ ...base, metaKey: true, shiftKey: false, key: ".", code: "Period" }),
+    ).toBeNull();
+    expect(
+      fontSizeShortcutDirection({ ...base, metaKey: true, shiftKey: true, altKey: true, key: ">", code: "Period" }),
+    ).toBeNull();
   });
   it("summarises mixed values", () => {
     expect(summarise([4, 4])).toEqual({ value: 4, mixed: false });

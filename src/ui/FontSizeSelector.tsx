@@ -57,8 +57,8 @@ export function FontSizeSelector({
       <div className="stepper" role="group" aria-label={label}>
         <button
           type="button"
-          aria-label="Smaller text"
-          title="Smaller text"
+          aria-label="Smaller text (Cmd+Shift+,)"
+          title="Smaller text (Cmd+Shift+,)"
           onClick={() => step(-1)}
         >
           &minus;
@@ -77,8 +77,8 @@ export function FontSizeSelector({
         </button>
         <button
           type="button"
-          aria-label="Larger text"
-          title="Larger text"
+          aria-label="Larger text (Cmd+Shift+.)"
+          title="Larger text (Cmd+Shift+.)"
           onClick={() => step(1)}
         >
           +
