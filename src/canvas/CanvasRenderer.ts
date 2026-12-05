@@ -126,6 +126,7 @@ export class CanvasRenderer {
   private rafId: number | null = null;
   private disposers: (() => void)[] = [];
   private viewportListeners = new Set<(vp: Viewport) => void>();
+  private floatingToolbars = new Map<string, "above" | "below">();
 
   activeStroke: ActiveStroke | null = null;
   eraserCursor: EraserCursor | null = null;
@@ -432,15 +433,45 @@ export class CanvasRenderer {
   }
 
   /**
-   * World-space centre of the rotation grip, which floats above the selection.
+   * Track where contextual floating toolbars (e.g. text/table toolbars) are
+   * currently anchored so the rotation grip can flip to the bottom instead of
+   * being overshadowed by an above-placed toolbar.
+   */
+  setFloatingToolbarPlacement(
+    source: string,
+    placement: "above" | "below" | null,
+  ) {
+    const prevSide = this.rotationHandleSide();
+    if (placement === null) this.floatingToolbars.delete(source);
+    else this.floatingToolbars.set(source, placement);
+    if (this.rotationHandleSide() !== prevSide) {
+      this.invalidateStatic();
+    }
+  }
+
+  /** Which side of the selection the rotation grip should appear on. */
+  rotationHandleSide(): "top" | "bottom" {
+    for (const placement of this.floatingToolbars.values()) {
+      if (placement === "above") return "bottom";
+    }
+    return "top";
+  }
+
+  /**
+   * World-space centre of the rotation grip, which floats above the selection
+   * (or below when an above-anchored floating toolbar would overshadow it).
    * One grip for the whole selection, never one per object.
    */
   rotationHandle(): { x: number; y: number; radius: number; } | null {
     const b = this.selectionBaseBounds();
     if (!b || this.editingTextId) return null;
+    const offset = ROTATE_HANDLE_OFFSET_PX / this.viewport.scale;
+    const y = this.rotationHandleSide() === "bottom"
+      ? b.maxY + offset
+      : b.minY - offset;
     const p = this.previewPoint({
       x: (b.minX + b.maxX) / 2,
-      y: b.minY - ROTATE_HANDLE_OFFSET_PX / this.viewport.scale,
+      y,
     });
     return { x: p.x, y: p.y, radius: ROTATE_HANDLE_PX / this.viewport.scale };
   }
@@ -687,12 +718,16 @@ export class CanvasRenderer {
       sb.maxY - sb.minY + pad * 2,
     );
     ctx.setLineDash([]);
-    // Stem joining the rotation grip to the top of the selection.
-    const stemX = (sb.minX + sb.maxX) / 2;
-    ctx.beginPath();
-    ctx.moveTo(stemX, sb.minY - pad);
-    ctx.lineTo(stemX, sb.minY - ROTATE_HANDLE_OFFSET_PX / viewport.scale);
-    ctx.stroke();
+    // Stem joining the rotation grip to the top (or bottom) of the selection.
+    if (!this.editingTextId) {
+      const stemX = (sb.minX + sb.maxX) / 2;
+      const offset = ROTATE_HANDLE_OFFSET_PX / viewport.scale;
+      const bottom = this.rotationHandleSide() === "bottom";
+      ctx.beginPath();
+      ctx.moveTo(stemX, bottom ? sb.maxY + pad : sb.minY - pad);
+      ctx.lineTo(stemX, bottom ? sb.maxY + offset : sb.minY - offset);
+      ctx.stroke();
+    }
     ctx.restore();
 
     const rotate = this.rotationHandle();

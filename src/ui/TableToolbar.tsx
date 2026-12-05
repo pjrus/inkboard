@@ -142,6 +142,14 @@ export function TableToolbar({ doc, renderer }: Props) {
     docVersion,
   ]);
 
+  useLayoutEffect(() => {
+    renderer.setFloatingToolbarPlacement(
+      "table",
+      activeTableId && level && pos ? pos.placement : null,
+    );
+    return () => renderer.setFloatingToolbarPlacement("table", null);
+  }, [renderer, activeTableId, level, pos?.placement]);
+
   if (!activeTableId || !level || !pos) return null;
   const obj = doc.get(activeTableId);
   if (!obj || obj.type !== "table") return null;

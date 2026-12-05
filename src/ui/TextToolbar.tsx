@@ -109,6 +109,14 @@ export function TextToolbar({ doc, renderer }: Props) {
     return renderer.onViewportChanged(compute);
   }, [doc, renderer, activeTextId, showTextFormatting, docVersion]);
 
+  useLayoutEffect(() => {
+    renderer.setFloatingToolbarPlacement(
+      "text",
+      activeTextId && pos ? pos.placement : null,
+    );
+    return () => renderer.setFloatingToolbarPlacement("text", null);
+  }, [renderer, activeTextId, pos?.placement]);
+
   if (!activeTextId || !pos) return null;
 
   return (
