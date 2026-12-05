@@ -1,0 +1,9 @@
+#!/usr/bin/env sh
+set -eu
+
+if ! npm run format:check; then
+  echo ""
+  echo "Commit aborted: dprint formatting check failed."
+  echo "Run 'npm run format', stage the formatted files, and commit again."
+  exit 1
+fi

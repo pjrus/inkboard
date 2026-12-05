@@ -48,19 +48,50 @@ describe("width steps", () => {
       code: "",
     };
     expect(
-      fontSizeShortcutDirection({ ...base, metaKey: true, shiftKey: true, key: ">", code: "Period" }),
+      fontSizeShortcutDirection({
+        ...base,
+        metaKey: true,
+        shiftKey: true,
+        key: ">",
+        code: "Period",
+      }),
     ).toBe(1);
     expect(
-      fontSizeShortcutDirection({ ...base, ctrlKey: true, shiftKey: true, key: "<", code: "Comma" }),
+      fontSizeShortcutDirection({
+        ...base,
+        ctrlKey: true,
+        shiftKey: true,
+        key: "<",
+        code: "Comma",
+      }),
     ).toBe(-1);
     expect(
-      fontSizeShortcutDirection({ ...base, metaKey: true, shiftKey: true, key: ".", code: "Period" }),
+      fontSizeShortcutDirection({
+        ...base,
+        metaKey: true,
+        shiftKey: true,
+        key: ".",
+        code: "Period",
+      }),
     ).toBe(1);
     expect(
-      fontSizeShortcutDirection({ ...base, metaKey: true, shiftKey: false, key: ".", code: "Period" }),
+      fontSizeShortcutDirection({
+        ...base,
+        metaKey: true,
+        shiftKey: false,
+        key: ".",
+        code: "Period",
+      }),
     ).toBeNull();
     expect(
-      fontSizeShortcutDirection({ ...base, metaKey: true, shiftKey: true, altKey: true, key: ">", code: "Period" }),
+      fontSizeShortcutDirection({
+        ...base,
+        metaKey: true,
+        shiftKey: true,
+        altKey: true,
+        key: ">",
+        code: "Period",
+      }),
     ).toBeNull();
   });
   it("summarises mixed values", () => {
