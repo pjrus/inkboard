@@ -138,6 +138,15 @@ export async function importImage(
     }
     mimeType = mimeType || "image/png";
 
+    if (
+      !Number.isFinite(decoded.width)
+      || !Number.isFinite(decoded.height)
+      || decoded.width <= 0
+      || decoded.height <= 0
+    ) {
+      throw new Error("Image has invalid dimensions.");
+    }
+
     const needsTranscode =
       (mimeType !== "image/png" && mimeType !== "image/jpeg")
       || decoded.width > MAX_RASTER_DIMENSION
@@ -178,6 +187,9 @@ export async function importImage(
         }
         canvas.width = canvas.height = 0;
       } catch (err) {
+        if (mimeType === "image/svg+xml") {
+          throw new Error("Could not safely rasterize SVG image.");
+        }
         console.warn("Could not transcode image; keeping original format", err);
       }
     }

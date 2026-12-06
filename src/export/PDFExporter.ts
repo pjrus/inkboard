@@ -85,7 +85,7 @@ export function pdfFileName(boardName: string): string {
 /** Hand the finished bytes to the browser's download machinery. */
 export function downloadPDF(result: ExportResult): void {
   downloadBlob(
-    new Blob([result.bytes.slice().buffer], { type: "application/pdf" }),
+    new Blob([result.bytes as BlobPart], { type: "application/pdf" }),
     result.fileName,
   );
 }

@@ -6,7 +6,13 @@ import {
 } from "@modelcontextprotocol/node";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { randomBytes } from "node:crypto";
-import { createServer } from "node:http";
+import { realpathSync } from "node:fs";
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
+import { fileURLToPath } from "node:url";
 import { InkboardFileBackend } from "./backend/InkboardFileBackend.js";
 import { LiveBridgeBackend } from "./backend/LiveBridgeBackend.js";
 import { BridgeServer } from "./bridge/BridgeServer.js";
@@ -130,6 +136,49 @@ Options:
 `);
 }
 
+export function createMcpHttpRequestListener(
+  nodeHandler: (req: IncomingMessage, res: ServerResponse) => Promise<void>,
+  httpToken: string,
+): (req: IncomingMessage, res: ServerResponse) => void {
+  const validateHost = localhostHostValidation();
+  const validateOrigin = localhostOriginValidation();
+  return (req, res) => {
+    if (!validateHost(req, res) || !validateOrigin(req, res)) return;
+    let pathname: string;
+    try {
+      pathname = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+    } catch {
+      res.writeHead(400, { "Content-Type": "text/plain" });
+      res.end("Bad Request");
+      return;
+    }
+    if (pathname !== "/mcp") {
+      res.writeHead(404, { "Content-Type": "text/plain" });
+      res.end("Not found");
+      return;
+    }
+    const authHeader = req.headers.authorization ?? "";
+    const match = /^Bearer\s+(.+)$/i.exec(authHeader);
+    if (!match || !safeTokenEquals(httpToken, match[1].trim())) {
+      res.writeHead(401, {
+        "Content-Type": "text/plain",
+        "WWW-Authenticate": "Bearer",
+      });
+      res.end("Unauthorized");
+      return;
+    }
+    void Promise.resolve(nodeHandler(req, res)).catch((err) => {
+      console.error("[inkboard-mcp] HTTP handler error:", err);
+      if (!res.headersSent) {
+        res.writeHead(500, { "Content-Type": "text/plain" });
+        res.end("Internal Server Error");
+      } else if (!res.writableEnded) {
+        res.end();
+      }
+    });
+  };
+}
+
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
@@ -196,28 +245,9 @@ async function main(): Promise<void> {
       readOnly: args.readOnly,
     });
     const nodeHandler = toNodeHandler(mcpHandler);
-    const validateHost = localhostHostValidation();
-    const validateOrigin = localhostOriginValidation();
-    const httpServer = createServer((req, res) => {
-      if (!validateHost(req, res) || !validateOrigin(req, res)) return;
-      const pathname = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
-      if (pathname !== "/mcp") {
-        res.writeHead(404, { "Content-Type": "text/plain" });
-        res.end("Not found");
-        return;
-      }
-      const authHeader = req.headers.authorization ?? "";
-      const match = /^Bearer\s+(.+)$/i.exec(authHeader);
-      if (!match || !safeTokenEquals(httpToken, match[1].trim())) {
-        res.writeHead(401, {
-          "Content-Type": "text/plain",
-          "WWW-Authenticate": "Bearer",
-        });
-        res.end("Unauthorized");
-        return;
-      }
-      void nodeHandler(req, res);
-    });
+    const httpServer = createServer(
+      createMcpHttpRequestListener(nodeHandler, httpToken),
+    );
     await new Promise<void>((resolve, reject) => {
       httpServer.once("error", reject);
       httpServer.listen(args.httpPort, "127.0.0.1", () => {
@@ -235,6 +265,7 @@ async function main(): Promise<void> {
     shutdown = async () => {
       try {
         await mcpHandler.close();
+        httpServer.closeAllConnections?.();
         await new Promise<void>((resolve) => httpServer.close(() => resolve()));
         await bridge?.close();
       } finally {
@@ -256,15 +287,35 @@ async function main(): Promise<void> {
     };
   }
 
-  process.on("SIGINT", () => void shutdown());
-  process.on("SIGTERM", () => void shutdown());
+  let shuttingDown = false;
+  const onSignal = () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    void shutdown();
+  };
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
 }
 
-main().catch((err) => {
-  console.error(
-    `[inkboard-mcp] Fatal error: ${
-      err instanceof Error ? err.message : String(err)
-    }`,
-  );
-  process.exit(1);
-});
+function isCliEntrypoint(): boolean {
+  if (!process.argv[1]) return false;
+  try {
+    return (
+      realpathSync(process.argv[1])
+        === realpathSync(fileURLToPath(import.meta.url))
+    );
+  } catch {
+    return false;
+  }
+}
+
+if (isCliEntrypoint()) {
+  main().catch((err) => {
+    console.error(
+      `[inkboard-mcp] Fatal error: ${
+        err instanceof Error ? err.message : String(err)
+      }`,
+    );
+    process.exit(1);
+  });
+}

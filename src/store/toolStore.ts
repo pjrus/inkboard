@@ -196,9 +196,7 @@ interface ToolState extends ToolPreferences {
   toggleLassoFilter: (key: keyof LassoFilter) => void;
   setColor: (color: string) => void;
   setPencilColor: (color: string) => void;
-  setWidth: (width: number) => void;
   setHighlighterColor: (color: string) => void;
-  setHighlighterWidth: (width: number) => void;
   addCustomColor: (
     tool: "pen" | "pencil" | "highlighter",
     color: string,
@@ -389,21 +387,12 @@ export const useToolStore = create<ToolState>((set, get) => ({
       color: pencilColor,
     });
   },
-  setWidth: (width) => {
-    if (get().tool === "highlighter") {
-      set({ width, highlighterWidth: width });
-    } else {
-      set({ width });
-    }
-  },
   setHighlighterColor: (highlighterColor) => {
     set({
       highlighterColor,
       color: highlighterColor,
     });
   },
-  setHighlighterWidth: (highlighterWidth) =>
-    set({ highlighterWidth, width: highlighterWidth }),
   addCustomColor: (toolName, color) => {
     const s = get();
     const hex = color.toLowerCase();
@@ -503,19 +492,26 @@ export const useToolStore = create<ToolState>((set, get) => ({
       : prefs.tool === "pencil"
       ? (prefs.pencilColor ?? "#1b1b1f")
       : penColor;
-    set({
-      ...prefs,
-      lassoFilter: { ...DEFAULT_LASSO_FILTER, ...prefs.lassoFilter },
-      penColor,
-      color,
-      textColor: prefs.textColorExplicit ? prefs.textColor : ink,
-    });
+    hydrating = true;
+    try {
+      set({
+        ...prefs,
+        lassoFilter: { ...DEFAULT_LASSO_FILTER, ...prefs.lassoFilter },
+        penColor,
+        color,
+        textColor: prefs.textColorExplicit ? prefs.textColor : ink,
+      });
+    } finally {
+      hydrating = false;
+    }
   },
 }));
 
 // Any change to a persisted preference is saved, debounced.
+let hydrating = false;
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 useToolStore.subscribe((s, prev) => {
+  if (hydrating) return;
   if (!PREF_KEYS.some((k) => s[k] !== prev[k])) return;
   if (persistTimer) clearTimeout(persistTimer);
   persistTimer = setTimeout(() => {

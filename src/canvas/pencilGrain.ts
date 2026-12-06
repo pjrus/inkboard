@@ -1,4 +1,5 @@
 const TILE = 128;
+const MAX_CACHED_PATTERNS = 32;
 const cache = new Map<string, CanvasPattern | null>();
 let noise: HTMLCanvasElement | null = null;
 
@@ -14,6 +15,10 @@ export function pencilFill(
   let pattern = cache.get(color);
   if (pattern === undefined) {
     pattern = makePattern(ctx, color);
+    if (cache.size >= MAX_CACHED_PATTERNS) {
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) cache.delete(oldest);
+    }
     cache.set(color, pattern);
   }
   return pattern ?? color;

@@ -74,6 +74,10 @@ describe("PDFImporter", () => {
     expect(assets.map((a) => a.id).sort()).toEqual([
       `${result.pdfDocumentId}-p1`,
     ]);
+    // Unrendered pages 2 and 3 must be removed from the document on abort.
+    expect(doc.pagesOf(result.pdfDocumentId).map((p) => p.pageNumber)).toEqual([
+      1,
+    ]);
     doc.destroy();
   });
 });

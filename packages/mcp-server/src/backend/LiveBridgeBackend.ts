@@ -1,4 +1,5 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { mkdir, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { BridgeServer } from "../bridge/BridgeServer.js";
 import {
@@ -37,6 +38,7 @@ export class LiveBridgeBackend implements BoardBackend {
   private readonly bridge: BridgeServer;
   private readonly exportDir?: string;
   private readonly maxAssetBytes: number;
+  private readonly writeLocks = new Map<string, Promise<void>>();
 
   constructor(options: LiveBridgeBackendOptions) {
     this.bridge = options.bridge;
@@ -129,6 +131,7 @@ export class LiveBridgeBackend implements BoardBackend {
   ): Promise<ExportPdfResult> {
     let resolvedOutputPath: string | undefined;
     if (options.outputPath) {
+      this.assertWritable();
       if (!this.exportDir) {
         throw new Error(
           "Writing PDF files to disk requires starting the MCP server with --export-dir <directory>.",
@@ -154,7 +157,16 @@ export class LiveBridgeBackend implements BoardBackend {
         options.outputPath,
       );
       await mkdir(path.dirname(resolvedOutputPath), { recursive: true });
-      await writeFile(resolvedOutputPath, pdfBytes);
+      const tmpPath = `${resolvedOutputPath}.${
+        randomBytes(6).toString("hex")
+      }.tmp`;
+      try {
+        await writeFile(tmpPath, pdfBytes);
+        await rename(tmpPath, resolvedOutputPath);
+      } catch (err) {
+        await unlink(tmpPath).catch(() => {});
+        throw err;
+      }
     }
 
     const includeBase64 = options.includeBase64 ?? !resolvedOutputPath;
@@ -241,34 +253,52 @@ export class LiveBridgeBackend implements BoardBackend {
     return res;
   }
 
-  private async mutateBoard<T>(
+  private mutateBoard<T>(
     boardId: string,
     fn: (doc: BoardDoc) => { object: T; delta: Uint8Array; },
   ): Promise<T> {
-    const state = await this.bridge.request(
-      "get_board_state",
-      { boardId },
-      { boardId },
-    );
-    const doc = new BoardDoc(
-      new Uint8Array(Buffer.from(state.stateUpdateBase64, "base64")),
-    );
-    try {
-      const { object, delta } = fn(doc);
-      if (delta.byteLength > 0) {
-        await this.bridge.request(
-          "apply_yjs_update",
-          {
-            boardId,
-            updateBase64: Buffer.from(delta).toString("base64"),
-          },
-          { boardId },
-        );
+    return this.withBoardWriteLock(boardId, async () => {
+      const state = await this.bridge.request(
+        "get_board_state",
+        { boardId },
+        { boardId },
+      );
+      const doc = new BoardDoc(
+        new Uint8Array(Buffer.from(state.stateUpdateBase64, "base64")),
+      );
+      try {
+        const { object, delta } = fn(doc);
+        if (delta.byteLength > 0) {
+          await this.bridge.request(
+            "apply_yjs_update",
+            {
+              boardId,
+              updateBase64: Buffer.from(delta).toString("base64"),
+            },
+            { boardId },
+          );
+        }
+        return object;
+      } finally {
+        doc.destroy();
       }
-      return object;
-    } finally {
-      doc.destroy();
-    }
+    });
+  }
+
+  private withBoardWriteLock<T>(
+    boardId: string,
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    const prev = this.writeLocks.get(boardId) ?? Promise.resolve();
+    const next = prev.catch(() => {}).then(fn);
+    const tail = next.then(() => undefined, () => undefined);
+    this.writeLocks.set(boardId, tail);
+    void tail.then(() => {
+      if (this.writeLocks.get(boardId) === tail) {
+        this.writeLocks.delete(boardId);
+      }
+    });
+    return next;
   }
 
   private assertWritable(): void {

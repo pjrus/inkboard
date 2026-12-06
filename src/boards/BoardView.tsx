@@ -64,6 +64,10 @@ export function BoardView({ boardId, onBack }: Props) {
   const croppingImageId = useToolStore((s) => s.croppingImageId);
   const setImportProgress = useToolStore((s) => s.setImportProgress);
   const [docVersion, setDocVersion] = useState(0);
+  const docVersionNeededRef = useRef(false);
+  docVersionNeededRef.current = Boolean(
+    selectedId || croppingImageId || exportOpen,
+  );
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const dragCountRef = useRef(0);
   const lastPasteTimeRef = useRef(0);
@@ -149,7 +153,9 @@ export function BoardView({ boardId, onBack }: Props) {
     um.on("stack-item-popped", syncHistory);
     um.on("stack-cleared", syncHistory);
     syncHistory();
-    const offDoc = session.doc.onChange(() => setDocVersion((v) => v + 1));
+    const offDoc = session.doc.onChange(() => {
+      if (docVersionNeededRef.current) setDocVersion((v) => v + 1);
+    });
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       const status = useToolStore.getState().saveStatus;
       if (status === "saving" || status === "error") {
@@ -414,6 +420,9 @@ export function BoardView({ boardId, onBack }: Props) {
 
         const newIds: string[] = [];
         for (let i = 0; i < targetsToImport.length; i++) {
+          if (sessionRef.current !== session || handlesRef.current !== h) {
+            return;
+          }
           try {
             const obj = await importImage({
               boardId: session.board.id,
@@ -423,14 +432,32 @@ export function BoardView({ boardId, onBack }: Props) {
                 x: baseTarget.x + i * 30,
                 y: baseTarget.y + i * 30,
               },
-              onAssetReady: (id) => h.renderer.assetReady(id),
+              onAssetReady: (id) => {
+                if (handlesRef.current === h) h.renderer.assetReady(id);
+              },
             });
+            if (sessionRef.current !== session || handlesRef.current !== h) {
+              return;
+            }
             newIds.push(obj.id);
           } catch (err) {
             console.error("Paste image failed", err);
+            if (sessionRef.current === session) {
+              setImportProgress({
+                fileName: "Clipboard image",
+                done: 0,
+                total: 0,
+                error: "Could not paste image.",
+              });
+              scheduleClearImportToast(4000);
+            }
           }
         }
-        if (newIds.length > 0) {
+        if (
+          newIds.length > 0
+          && sessionRef.current === session
+          && handlesRef.current === h
+        ) {
           h.controller.selectObjects(newIds);
         }
         return;
@@ -696,6 +723,9 @@ export function BoardView({ boardId, onBack }: Props) {
       const newIds: string[] = [];
 
       for (let i = 0; i < imageFiles.length; i++) {
+        if (sessionRef.current !== session || handlesRef.current !== h) {
+          return;
+        }
         const file = imageFiles[i];
         try {
           const obj = await importImage({
@@ -706,22 +736,33 @@ export function BoardView({ boardId, onBack }: Props) {
               x: dropWorld.x + i * 30,
               y: dropWorld.y + i * 30,
             },
-            onAssetReady: (id) => h.renderer.assetReady(id),
+            onAssetReady: (id) => {
+              if (handlesRef.current === h) h.renderer.assetReady(id);
+            },
           });
+          if (sessionRef.current !== session || handlesRef.current !== h) {
+            return;
+          }
           newIds.push(obj.id);
         } catch (err) {
           console.error("Drop image import failed", err);
-          setImportProgress({
-            fileName: file.name,
-            done: 0,
-            total: 0,
-            error: `Could not load image ${file.name}.`,
-          });
-          scheduleClearImportToast(4000);
+          if (sessionRef.current === session) {
+            setImportProgress({
+              fileName: file.name,
+              done: 0,
+              total: 0,
+              error: `Could not load image ${file.name}.`,
+            });
+            scheduleClearImportToast(4000);
+          }
         }
       }
 
-      if (newIds.length > 0) {
+      if (
+        newIds.length > 0
+        && sessionRef.current === session
+        && handlesRef.current === h
+      ) {
         h.controller.selectObjects(newIds);
       }
     }

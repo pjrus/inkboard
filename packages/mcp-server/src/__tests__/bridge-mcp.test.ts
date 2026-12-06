@@ -458,5 +458,61 @@ describe("MCP Server + Local Live Bridge integration", () => {
       "query_objects",
       "export_board_pdf",
     ]);
+
+    const exportDir = await mkdtemp(path.join(os.tmpdir(), "inkboard-ro-exp-"));
+    cleanups.push(() => rm(exportDir, { recursive: true, force: true }));
+    const roBackendWithExport = new LiveBridgeBackend({
+      bridge,
+      readOnly: true,
+      exportDir,
+    });
+    await expect(
+      roBackendWithExport.exportBoardPdf("b-seed", { outputPath: "out.pdf" }),
+    ).rejects.toThrow(/read-only/i);
+  });
+
+  it("serializes parallel update_text_box calls so text is not concatenated", async () => {
+    const seedDoc = new BoardDoc();
+    const { object: seedText } = seedDoc.addTextBox({
+      x: 10,
+      y: 10,
+      text: "initial",
+    });
+    cleanups.push(() => seedDoc.destroy());
+
+    const tab = new MockBrowserTab("tab-serial", [
+      {
+        id: "b-serial",
+        name: "Serial Board",
+        createdAt: 1000,
+        updatedAt: 2000,
+        doc: seedDoc,
+      },
+    ]);
+    tab.activeBoardId = "b-serial";
+
+    const bridge = new BridgeServer({ token: "serial-secret", port: 0 });
+    const port = await bridge.start();
+    cleanups.push(() => bridge.close());
+    await tab.connect(port, "serial-secret");
+    cleanups.push(() => tab.close());
+
+    const backend = new LiveBridgeBackend({ bridge });
+    await Promise.all([
+      backend.updateTextBox("b-serial", {
+        objectId: seedText.id,
+        text: "First",
+      }),
+      backend.updateTextBox("b-serial", {
+        objectId: seedText.id,
+        text: "Second",
+      }),
+    ]);
+
+    const finalObj = await backend.getObject("b-serial", seedText.id);
+    expect(finalObj?.type).toBe("text");
+    if (finalObj?.type === "text") {
+      expect(finalObj.text).toBe("Second");
+    }
   });
 });

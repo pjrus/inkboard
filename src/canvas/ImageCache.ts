@@ -8,7 +8,11 @@ import { getDB } from "../storage/db";
 export class ImageCache {
   /** Insertion order is recency order: a hit re-inserts, eviction takes the first. */
   private entries = new Map<string, ImageBitmap>();
-  private loading = new Set<string>();
+  private loading = new Map<
+    string,
+    { gen: number; itemGen: number; loadId: number; }
+  >();
+  private nextLoadId = 0;
   private missing = new Set<string>();
   private pass = 0;
   private lastPass = new Map<string, number>();
@@ -34,12 +38,13 @@ export class ImageCache {
       this.entries.set(assetId, bitmap);
       return bitmap;
     }
-    if (!this.loading.has(assetId) && !this.missing.has(assetId)) {
-      void this.load(
-        assetId,
-        this.generation,
-        this.assetGen.get(assetId) ?? 0,
-      );
+    const itemGen = this.assetGen.get(assetId) ?? 0;
+    const active = this.loading.get(assetId);
+    const alreadyLoading = active !== undefined
+      && active.gen === this.generation
+      && active.itemGen === itemGen;
+    if (!alreadyLoading && !this.missing.has(assetId)) {
+      void this.load(assetId, this.generation, itemGen);
     }
     return undefined;
   }
@@ -63,7 +68,8 @@ export class ImageCache {
   }
 
   private async load(assetId: string, gen: number, itemGen: number) {
-    this.loading.add(assetId);
+    const loadId = ++this.nextLoadId;
+    this.loading.set(assetId, { gen, itemGen, loadId });
     try {
       const rec = await getDB().assets.get(assetId);
       if (this.isStale(assetId, gen, itemGen)) return;
@@ -76,6 +82,8 @@ export class ImageCache {
         bitmap.close();
         return;
       }
+      const prev = this.entries.get(assetId);
+      if (prev && prev !== bitmap) prev.close();
       this.entries.set(assetId, bitmap);
       this.evict();
       this.onLoaded();
@@ -84,7 +92,9 @@ export class ImageCache {
       console.error("Failed to decode asset", assetId, err);
       this.missing.add(assetId);
     } finally {
-      this.loading.delete(assetId);
+      if (this.loading.get(assetId)?.loadId === loadId) {
+        this.loading.delete(assetId);
+      }
     }
   }
 
@@ -104,6 +114,7 @@ export class ImageCache {
     this.generation++;
     for (const b of this.entries.values()) b.close();
     this.entries.clear();
+    this.loading.clear();
     this.missing.clear();
     this.lastPass.clear();
   }

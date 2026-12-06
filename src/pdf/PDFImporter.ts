@@ -146,6 +146,9 @@ export async function importPDF(opts: ImportOptions): Promise<ImportResult> {
     }
 
     if (signal?.aborted) {
+      if (sourceAssetId) {
+        await getDB().assets.delete(sourceAssetId).catch(() => {});
+      }
       return { pdfDocumentId, pages: [], failedPages };
     }
 
@@ -160,27 +163,28 @@ export async function importPDF(opts: ImportOptions): Promise<ImportResult> {
     onPagesPlanned?.(pages.map((p) => p.assetId));
     doc.addPDFDocument(meta, pages);
 
+    let renderedCount = 0;
     for (let i = 0; i < pages.length; i++) {
       if (signal?.aborted) break;
       const pageObj = pages[i];
       try {
         const page = await inspected.pdf.getPage(i + 1);
-        if (signal?.aborted) {
+        try {
+          if (signal?.aborted) break;
+          const base = page.getViewport({ scale: 1 });
+          const scale = Math.min(
+            RASTER_SCALE,
+            MAX_RASTER_DIMENSION / Math.max(1, base.width, base.height),
+          );
+          const vp = page.getViewport({ scale });
+          canvas.width = Math.ceil(vp.width);
+          canvas.height = Math.ceil(vp.height);
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          await page.render({ canvasContext: ctx, viewport: vp }).promise;
+        } finally {
           page.cleanup();
-          break;
         }
-        const base = page.getViewport({ scale: 1 });
-        const scale = Math.min(
-          RASTER_SCALE,
-          MAX_RASTER_DIMENSION / Math.max(1, base.width, base.height),
-        );
-        const vp = page.getViewport({ scale });
-        canvas.width = Math.ceil(vp.width);
-        canvas.height = Math.ceil(vp.height);
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        await page.render({ canvasContext: ctx, viewport: vp }).promise;
-        page.cleanup();
         if (signal?.aborted) break;
         const blob = await canvasToBlob(canvas, "image/jpeg", JPEG_QUALITY);
         if (signal?.aborted) break;
@@ -194,6 +198,7 @@ export async function importPDF(opts: ImportOptions): Promise<ImportResult> {
           size: blob.size,
           createdAt: Date.now(),
         });
+        renderedCount++;
         onPageReady?.(pageObj.assetId);
       } catch (err) {
         console.error(`Failed to render page ${i + 1}`, err);
@@ -204,7 +209,21 @@ export async function importPDF(opts: ImportOptions): Promise<ImportResult> {
       await new Promise((r) => setTimeout(r, 0));
     }
 
-    return { pdfDocumentId, pages, failedPages };
+    if (signal?.aborted) {
+      if (renderedCount === 0) {
+        doc.removePDFDocument(pdfDocumentId);
+        if (sourceAssetId) {
+          await getDB().assets.delete(sourceAssetId).catch(() => {});
+        }
+      } else {
+        const unrenderedIds = pages.slice(renderedCount).map((p) => p.id);
+        if (unrenderedIds.length > 0) {
+          doc.removeObjects(unrenderedIds, true);
+        }
+      }
+    }
+
+    return { pdfDocumentId, pages: pages.slice(0, renderedCount), failedPages };
   } finally {
     canvas.width = canvas.height = 0;
     await inspected.pdf.destroy();

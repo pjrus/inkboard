@@ -111,5 +111,56 @@ it("closes stale bitmaps when clear() runs mid-decode", async () => {
   await Promise.resolve();
   expect(closed).toEqual(["a"]);
   expect(cache.get("a")).toBeUndefined();
+  cache.clear();
+  vi.unstubAllGlobals();
+});
+
+it("restarts load when invalidate() runs while a stale load is in flight", async () => {
+  setDB(new InkboardDB(`image-cache-inv-${Date.now()}`));
+  let resolveFirst!: (bmp: { close: () => void; label: string; }) => void;
+  let calls = 0;
+  const closed: string[] = [];
+  vi.stubGlobal("createImageBitmap", () => {
+    calls++;
+    if (calls === 1) {
+      return new Promise((resolve) => {
+        resolveFirst = resolve;
+      });
+    }
+    return Promise.resolve({
+      label: "fresh",
+      close: () => closed.push("fresh"),
+    });
+  });
+
+  await getDB().assets.put({
+    id: "p1",
+    boardId: "board",
+    mimeType: "image/jpeg",
+    blob: new Blob(["v1"]),
+    size: 2,
+    createdAt: 0,
+  });
+
+  const onLoaded = vi.fn();
+  const cache = new ImageCache(onLoaded, 2);
+  cache.get("p1");
+  await vi.waitFor(() => expect(resolveFirst).toBeDefined());
+
+  // Asset becomes ready while the first load is still decoding.
+  cache.invalidate("p1");
+  cache.get("p1");
+  await vi.waitFor(() => {
+    const bmp = cache.get("p1") as unknown as { label?: string; } | undefined;
+    expect(bmp?.label).toBe("fresh");
+  });
+  expect(onLoaded).toHaveBeenCalledTimes(1);
+
+  // Stale first decode finishes afterwards: must close itself without clobbering fresh.
+  resolveFirst({ label: "stale", close: () => closed.push("stale") });
+  await vi.waitFor(() => expect(closed).toEqual(["stale"]));
+  expect(
+    (cache.get("p1") as unknown as { label?: string; } | undefined)?.label,
+  ).toBe("fresh");
   vi.unstubAllGlobals();
 });

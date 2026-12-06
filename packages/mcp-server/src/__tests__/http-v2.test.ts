@@ -13,6 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { InkboardFileBackend } from "../backend/InkboardFileBackend.js";
+import { createMcpHttpRequestListener } from "../cli.js";
 import { BoardDoc } from "../crdt.js";
 import { createInkboardHttpHandler } from "../server.js";
 
@@ -230,5 +231,51 @@ describe("MCP v2 (2026-07-28) stateless Streamable HTTP handler", () => {
       }),
     });
     expect(legacyRes.status).toBe(400);
+  });
+
+  it("enforces path, bearer auth, and error handling in CLI HTTP listener", async () => {
+    const token = "secret-test-token";
+    let failNext = false;
+    const listener = createMcpHttpRequestListener(async (_req, res) => {
+      if (failNext) throw new Error("boom");
+      res.writeHead(200, { "Content-Type": "text/plain" });
+      res.end("ok");
+    }, token);
+    const server = createServer(listener);
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", () => resolve())
+    );
+    cleanups.push(async () => {
+      server.closeAllConnections?.();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    });
+    const addr = server.address() as { port: number; };
+    const base = `http://127.0.0.1:${addr.port}`;
+
+    // Wrong path -> 404
+    const notFound = await fetch(`${base}/other`);
+    expect(notFound.status).toBe(404);
+
+    // Missing / wrong bearer token -> 401
+    const noAuth = await fetch(`${base}/mcp`);
+    expect(noAuth.status).toBe(401);
+    const badAuth = await fetch(`${base}/mcp`, {
+      headers: { Authorization: "Bearer wrong" },
+    });
+    expect(badAuth.status).toBe(401);
+
+    // Valid token -> 200
+    const ok = await fetch(`${base}/mcp`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(ok.status).toBe(200);
+    expect(await ok.text()).toBe("ok");
+
+    // Rejected handler -> 500 without crashing process
+    failNext = true;
+    const errRes = await fetch(`${base}/mcp`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(errRes.status).toBe(500);
   });
 });

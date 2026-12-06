@@ -336,7 +336,9 @@ export class McpBridgeClient {
           } else {
             const doc = new CanvasDocument();
             try {
-              await new DocumentPersistence(rec.id, doc).load();
+              await new DocumentPersistence(rec.id, doc).load({
+                compact: false,
+              });
               doc.ensureBackground();
               const background = doc.getBackground();
               const objectCounts = doc.getObjectCounts();
@@ -482,6 +484,9 @@ export class McpBridgeClient {
           dispose();
         }
       }
+
+      default:
+        throw new Error(`Unknown bridge method: ${String(method)}`);
     }
   }
 
@@ -515,7 +520,7 @@ export class McpBridgeClient {
   ): Promise<T> {
     const prev = this.boardWriteQueues.get(boardId) ?? Promise.resolve();
     const next = prev.catch(() => {}).then(fn);
-    const tracked = next.finally(() => {
+    const tracked = next.then(() => undefined, () => undefined).finally(() => {
       if (this.boardWriteQueues.get(boardId) === tracked) {
         this.boardWriteQueues.delete(boardId);
       }

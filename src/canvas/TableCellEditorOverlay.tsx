@@ -214,6 +214,8 @@ export function TableCellEditorOverlay({
   const hostRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
   const openedAt = useRef(0);
+  const composingRef = useRef(false);
+  const syncingLocalInputRef = useRef(false);
   const [, force] = useState(0);
 
   const obj = doc.get(tableId);
@@ -253,6 +255,7 @@ export function TableCellEditorOverlay({
   useEffect(
     () =>
       doc.onChange((changes) => {
+        if (composingRef.current || syncingLocalInputRef.current) return;
         if (changes.some((c) => c.id === tableId)) {
           const el = editorRef.current;
           const prevSel = el && document.activeElement === el
@@ -488,12 +491,37 @@ export function TableCellEditorOverlay({
           backgroundColor: "transparent",
           outlineWidth: Math.max(1, 2 / vp.scale),
         }}
-        onInput={() => {
+        onCompositionStart={() => {
+          composingRef.current = true;
+        }}
+        onCompositionEnd={() => {
+          composingRef.current = false;
           const el = editorRef.current;
           if (!el) return;
           const offsets = getSelectionOffsets(el);
           const nextText = extractPlainText(el);
-          doc.setTableCell(tableId, row, col, nextText);
+          syncingLocalInputRef.current = true;
+          try {
+            doc.setTableCell(tableId, row, col, nextText);
+          } finally {
+            syncingLocalInputRef.current = false;
+          }
+          syncDomFromDoc(offsets ?? undefined);
+          syncSelectionState();
+          force((n) => n + 1);
+        }}
+        onInput={() => {
+          if (composingRef.current) return;
+          const el = editorRef.current;
+          if (!el) return;
+          const offsets = getSelectionOffsets(el);
+          const nextText = extractPlainText(el);
+          syncingLocalInputRef.current = true;
+          try {
+            doc.setTableCell(tableId, row, col, nextText);
+          } finally {
+            syncingLocalInputRef.current = false;
+          }
           syncDomFromDoc(offsets ?? undefined);
           syncSelectionState();
           force((n) => n + 1);

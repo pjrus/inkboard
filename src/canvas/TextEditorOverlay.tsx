@@ -79,6 +79,12 @@ export function TextEditorOverlay({
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const object = doc.get(objectId);
   const openedAt = useRef(0);
+  const selectionRelRef = useRef<
+    {
+      start: Y.RelativePosition;
+      end: Y.RelativePosition;
+    } | null
+  >(null);
   const [, force] = useState(0);
 
   // Keep the overlay aligned with its world-space box on every viewport change.
@@ -112,13 +118,19 @@ export function TextEditorOverlay({
     const observer = () => {
       const next = ytext.toString();
       if (area.value === next) return;
-      const start = relativePosition(ytext, area.selectionStart);
-      const end = relativePosition(ytext, area.selectionEnd);
+      const saved = selectionRelRef.current;
+      const nextStart = saved
+        ? absolutePosition(doc, ytext, saved.start, next.length)
+        : Math.min(area.selectionStart, next.length);
+      const nextEnd = saved
+        ? absolutePosition(doc, ytext, saved.end, next.length)
+        : Math.min(area.selectionEnd, next.length);
       area.value = next;
-      area.setSelectionRange(
-        absolutePosition(doc, ytext, start, next.length),
-        absolutePosition(doc, ytext, end, next.length),
-      );
+      area.setSelectionRange(nextStart, nextEnd);
+      selectionRelRef.current = {
+        start: relativePosition(ytext, nextStart),
+        end: relativePosition(ytext, nextEnd),
+      };
       force((n) => n + 1);
     };
     ytext.observe(observer);
@@ -131,12 +143,24 @@ export function TextEditorOverlay({
     openedAt.current = performance.now();
     area.focus({ preventScroll: true });
     area.setSelectionRange(area.value.length, area.value.length);
+    const ytext = doc.getTextHandle(objectId);
+    if (ytext) {
+      const endPos = relativePosition(ytext, area.value.length);
+      selectionRelRef.current = { start: endPos, end: endPos };
+    }
     useToolStore.getState().setHasTextSelection(false);
     return () => useToolStore.getState().setHasTextSelection(false);
   }, [objectId]);
 
   const syncSelectionState = () => {
     const area = areaRef.current;
+    const ytext = doc.getTextHandle(objectId);
+    if (area && ytext) {
+      selectionRelRef.current = {
+        start: relativePosition(ytext, area.selectionStart),
+        end: relativePosition(ytext, area.selectionEnd),
+      };
+    }
     const highlighted = !!area && area.selectionStart !== area.selectionEnd;
     const store = useToolStore.getState();
     if (store.hasTextSelection !== highlighted) {

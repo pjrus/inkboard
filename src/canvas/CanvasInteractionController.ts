@@ -5,6 +5,7 @@ import type {
   FontFamilyId,
   LassoFilter,
   PenTool,
+  StrokeObject,
   StrokePoint,
   TableObject,
   TextAlign,
@@ -43,7 +44,6 @@ import {
   cropHandleCursor,
   type CropSession,
   hitTestCropHandle,
-  isFullCrop,
   pointInFullCropImage,
   resetCropSession,
   resizeCropSession,
@@ -515,16 +515,6 @@ export class CanvasInteractionController {
     this.selectedIds = new Set(ids);
     this.publishSelection();
     return ids.map((id) => this.doc.get(id)!);
-  }
-
-  /** Select an object, choosing the single-item or group UI based on active tool. */
-  selectObject(id: string): void {
-    if (this.host.getTool() === "pan") {
-      this.setSelection(id);
-    } else {
-      this.selectedIds = new Set([id]);
-      this.publishSelection();
-    }
   }
 
   /** Select multiple objects (or single object) and publish the selection. */
@@ -1105,10 +1095,6 @@ export class CanvasInteractionController {
     this.renderer.invalidateStatic();
     this.host.onCroppingImageChange?.(null);
     this.updateCursor();
-  }
-
-  isCropFull(): boolean {
-    return this.cropSession ? isFullCrop(this.cropSession) : true;
   }
 
   updateCursor() {
@@ -1968,7 +1954,7 @@ export class CanvasInteractionController {
       case "movingObject": {
         const preview = this.renderer.dragPreview;
         this.renderer.dragPreview = null;
-        if (s.moved && preview) {
+        if (s.moved && preview && e.type !== "pointercancel") {
           this.doc.translateObjects([s.objectId], preview.dx, preview.dy);
         }
         this.renderer.invalidateStatic();
@@ -1983,14 +1969,17 @@ export class CanvasInteractionController {
         // A tap inside the selection without movement keeps the selection, or
         // drills down from whole table -> specific cell -> inline cell edit.
         // One drag, one CRDT transaction, one undo entry.
-        if (s.moved && drag) {
-          this.doc.translateObjects(this.getSelectedIds(), drag.dx, drag.dy);
-        } else if (!s.moved && s.pendingTableCell) {
-          const { tableId, row, col, alreadySelectedCell } = s.pendingTableCell;
-          if (alreadySelectedCell) {
-            this.beginTableCellEdit(tableId, row, col);
-          } else {
-            this.setSelectedTableCell({ tableId, row, col });
+        if (e.type !== "pointercancel") {
+          if (s.moved && drag) {
+            this.doc.translateObjects(this.getSelectedIds(), drag.dx, drag.dy);
+          } else if (!s.moved && s.pendingTableCell) {
+            const { tableId, row, col, alreadySelectedCell } =
+              s.pendingTableCell;
+            if (alreadySelectedCell) {
+              this.beginTableCellEdit(tableId, row, col);
+            } else {
+              this.setSelectedTableCell({ tableId, row, col });
+            }
           }
         }
         this.renderer.invalidateStatic();
@@ -2000,7 +1989,7 @@ export class CanvasInteractionController {
         this.renderer.selectionPreview = null;
         this.renderer.angleLabel = null;
         // One gesture, one CRDT transaction, one undo entry.
-        if (s.angle !== 0) {
+        if (s.angle !== 0 && e.type !== "pointercancel") {
           this.doc.rotateObjects(this.getSelectedIds(), s.angle, s.pivot);
         }
         this.renderer.invalidateStatic();
@@ -2010,7 +1999,11 @@ export class CanvasInteractionController {
       case "resizingText": {
         const resize = this.renderer.textResize;
         this.renderer.textResize = null;
-        if (resize && Math.abs(resize.width - s.startWidth) > 0.5) {
+        if (
+          resize
+          && e.type !== "pointercancel"
+          && Math.abs(resize.width - s.startWidth) > 0.5
+        ) {
           this.setTextWidth(s.id, resize.width);
         }
         this.renderer.invalidateStatic();
@@ -2159,6 +2152,10 @@ export class CanvasInteractionController {
       maxY: Math.max(from.y, to.y) + radius,
     };
     const hits: string[] = [];
+    const replacements: {
+      id: string;
+      pieces: Omit<StrokeObject, "id" | "type" | "createdAt">[];
+    }[] = [];
     for (const stroke of this.renderer.getStrokes()) {
       const b = stroke.bounds;
       if (
@@ -2173,19 +2170,26 @@ export class CanvasInteractionController {
       if (partial) {
         const pieces = splitStroke(pts, stroke.width, from, to, radius);
         if (!pieces) continue;
-        this.doc.replaceStroke(
-          stroke.id,
-          pieces.map((pp) => ({
+        replacements.push({
+          id: stroke.id,
+          pieces: pieces.map((pp) => ({
             tool: stroke.tool,
             color: stroke.color,
             width: stroke.width,
             points: packPoints(pp),
             bounds: computeBounds(pp, stroke.width),
           })),
-        );
+        });
       } else if (strokeSegmentHitTest(pts, stroke.width, from, to, radius)) {
         hits.push(stroke.id);
       }
+    }
+    if (replacements.length) {
+      this.doc.transactGrouped(() => {
+        for (const r of replacements) {
+          this.doc.replaceStroke(r.id, r.pieces);
+        }
+      });
     }
     if (hits.length) this.doc.removeObjects(hits, true);
   }

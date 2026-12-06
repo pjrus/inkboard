@@ -340,7 +340,13 @@ async function drawTable(
         const cellColor = pdfColor(style?.color ?? table.color);
         const cellAlign = style?.textAlign ?? "left";
         const size = cellFontSize * g.scale;
-        const lineHeight = cellFontSize * 1.3;
+        const effectiveLineFontSize = style?.runs && style.runs.length > 0
+          ? Math.max(
+            cellFontSize,
+            ...style.runs.map((run) => run.fontSize ?? cellFontSize),
+          )
+          : cellFontSize;
+        const lineHeight = effectiveLineFontSize * 1.3;
 
         const p0 = mapPt(cx + 2, cy + 2);
         const p1 = mapPt(cx + cw - 2, cy + 2);
@@ -537,14 +543,27 @@ async function drawText(
     );
     const underlineThickness = Math.max(0.75, size * 0.06);
     const underlineOffset = Math.max(1, size * 0.12);
+    const align = text.textAlign ?? "left";
     for (let i = 0; i < layout.lines.length; i++) {
       const line = layout.lines[i];
       if (line.text === "") continue;
       const slices = sliceRuns(text.runs, offsets[i], line.text.length);
+      const resolved = await Promise.all(
+        slices.map(async (run) => {
+          const runFont = await resources.font(text.fontFamily, run);
+          const safe = safeText(runFont, run.text);
+          const w = safeWidth(runFont, safe, size);
+          return { run, runFont, safe, w };
+        }),
+      );
       let cursorX = left + line.x;
-      for (const run of slices) {
-        const runFont = await resources.font(text.fontFamily, run);
-        const safe = safeText(runFont, run.text);
+      if (align === "center" || align === "right") {
+        const actualWidth = resolved.reduce((acc, r) => acc + r.w, 0);
+        cursorX = align === "center"
+          ? left + Math.max(0, (width - actualWidth) / 2)
+          : left + Math.max(0, width - actualWidth);
+      }
+      for (const { run, runFont, safe, w } of resolved) {
         const anchor = rotatePoint(
           { x: cursorX, y: top + line.baseline },
           pivot,
@@ -558,7 +577,6 @@ async function drawText(
           color,
           rotate: pdfRotation(angle),
         });
-        const w = safeWidth(runFont, safe, size);
         if (run.underline) {
           const startPt = rotatePoint(
             { x: cursorX, y: top + line.baseline + underlineOffset },

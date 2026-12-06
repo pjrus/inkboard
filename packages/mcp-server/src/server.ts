@@ -320,7 +320,7 @@ export function createInkboardMcpServer(
       description:
         "Generate a single-page vector-sharp PDF export of a board using Inkboard's export pipeline. Optionally writes to a sandboxed path inside --export-dir.",
       inputSchema: exportBoardPdfInputSchema,
-      annotations: { readOnlyHint: true },
+      annotations: { readOnlyHint: readOnly },
     },
     async (args) => {
       try {

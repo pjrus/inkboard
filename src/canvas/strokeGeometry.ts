@@ -258,12 +258,25 @@ export function splitStroke(
 ): StrokePoint[][] | null {
   const threshold = radius + width / 2;
   const step = Math.max(threshold / 2, 0.5);
+  const minX = Math.min(a.x, b.x) - threshold;
+  const minY = Math.min(a.y, b.y) - threshold;
+  const maxX = Math.max(a.x, b.x) + threshold;
+  const maxY = Math.max(a.y, b.y) + threshold;
   const dense: StrokePoint[] = [];
   for (let i = 0; i < points.length; i++) {
     const p = points[i];
     dense.push(p);
     const q = points[i + 1];
     if (!q) break;
+    // Skip subdividing segments whose bounding box cannot reach the eraser.
+    if (
+      Math.max(p.x, q.x) < minX
+      || Math.min(p.x, q.x) > maxX
+      || Math.max(p.y, q.y) < minY
+      || Math.min(p.y, q.y) > maxY
+    ) {
+      continue;
+    }
     const n = Math.ceil(Math.hypot(q.x - p.x, q.y - p.y) / step);
     for (let k = 1; k < n; k++) {
       const t = k / n;
@@ -300,16 +313,6 @@ export function computeBoundsFlat(flat: number[], width: number): Bounds {
 
 export type { Point as XY } from "./coordinates";
 import type { Point as XY } from "./coordinates";
-
-/** Whether a stroke's pressure varies enough to be worth rendering. */
-export function hasVaryingPressure(pts: StrokePoint[]): boolean {
-  if (pts.length < 2) return false;
-  const first = pts[0].pressure ?? 0.5;
-  for (const p of pts) {
-    if (Math.abs((p.pressure ?? 0.5) - first) > 1e-3) return true;
-  }
-  return false;
-}
 
 /** Ray-casting point-in-polygon. */
 export function pointInPolygon(p: XY, poly: XY[]): boolean {

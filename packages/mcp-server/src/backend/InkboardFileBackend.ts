@@ -194,11 +194,14 @@ export class InkboardFileBackend implements BoardBackend {
   }): Promise<BoardMetadata> {
     this.assertWritable();
     const files = await this.discoverArchives();
-    const targetFile = this.isFile
+    const rawTarget = this.isFile
       ? this.rootPath
       : files.length > 0
       ? files[0]
       : path.join(this.rootPath, "inkboard-boards.inkboard");
+    const targetFile = this.isFile
+      ? rawTarget
+      : await resolveSandboxedPath(this.rootPath, path.basename(rawTarget));
 
     return this.withWriteLock(targetFile, async () => {
       let archive: ParsedArchive;
